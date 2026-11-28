@@ -24,6 +24,7 @@ enum { COPY_MOVE16 = 0, COPY_MOVEL = 1, COPY_NEW = 2 };
 static int copyMode = COPY_MOVE16;
 static int newAvailable = -1; /* MOVE16.count self-test: -1 not run */
 static int cycle = 0;
+static int wmAvailable = 0; /* MOVE16.WM for sprites (__vcmi_copy_rect_keyed) */
 
 /* "1:" .. "2:" around the body; DBRA_L(reg) closes the loop at 2: back to 1: */
 #define DBRA_L_D0 ".short 0x51c8\n\t.short (1b - .) + 1\n\t"
@@ -163,6 +164,63 @@ void __vcmi_copy_rect(void *dst, long dstPitch, const void *src, long srcPitch, 
 		memcpy(d, s, rowBytes);
 }
 
+/* Keyed rectangle (sprites): like __vcmi_copy_rect, but words equal to $F81F are not written:
+   move16.wm (Aa)+,(Ab)+ = $0ED8|a,$D418|b and move16.wm.count Dc,(Aa),(Ab) = $0CD0|a,c<<12|$0410|b
+   (core developer, 2026-11-28; port/tools/v4/wmprobe: exact at every alignment on core 12875).
+   Returns 0 when the core lacks them: the caller then draws the sprite its own way */
+int __vcmi_copy_rect_keyed(void *dst, long dstPitch, const void *src, long srcPitch, size_t rowBytes, size_t rows)
+{
+	if (!wmAvailable)
+		return 0;
+	if (!rows || !rowBytes)
+		return 1;
+	register const unsigned char *a0 __asm__("a0") = src;
+	register unsigned char *a1 __asm__("a1") = dst;
+	register size_t d1 __asm__("d1") = rowBytes & 15;
+	register size_t d2 __asm__("d2") = rowBytes >> 4;
+	register long d3 __asm__("d3") = srcPitch - (long)(rowBytes & ~(size_t)15);
+	register long d4 __asm__("d4") = dstPitch - (long)(rowBytes & ~(size_t)15);
+	register size_t d5 __asm__("d5") = rows;
+	__asm__ volatile(
+		"bra.s 4f\n"
+		"3:\n\t"
+		"move.l %3,%%d0\n\t"
+		"bra.s 2f\n"
+		"1:\n\t"
+		".short 0x0ed8,0xd419\n" /* move16.wm (a0)+,(a1)+ */
+		"2:\n\t"
+		DBRA_L_D0
+		".short 0x0cd0,0x1411\n\t" /* move16.wm.count d1,(a0),(a1) */
+		"add.l %4,%0\n\t"
+		"add.l %5,%1\n"
+		"4:\n\t"
+		".short 0x51cd\n\t" /* dbra.l d5,3b */
+		".short (3b - .) + 1"
+		: "+a"(a0), "+a"(a1), "+d"(d5)
+		: "d"(d2), "d"(d3), "d"(d4), "d"(d1)
+		: "d0", "cc", "memory");
+	return 1;
+}
+
+static int selfTestWm(void)
+{
+	if (*(volatile uint16_t *)0xDFF3EA < 12875)
+		return 0;
+	/* 21 words, every 3rd one the key; target offset 3 bytes, all checked */
+	uint16_t s16[24];
+	unsigned char t[64];
+	for (int i = 0; i < 24; i++) s16[i] = (i % 3 == 0) ? 0xF81F : (uint16_t)(0x1000 + i);
+	memset(t, 0xEE, sizeof(t));
+	wmAvailable = 1;
+	__vcmi_copy_rect_keyed(t + 3, 64, s16, 48, 42, 1);
+	wmAvailable = 0;
+	const unsigned char *sb = (const unsigned char *)s16;
+	int ok = t[2] == 0xEE && t[45] == 0xEE;
+	for (int i = 0; i < 42 && ok; i++)
+		ok = t[3 + i] == (((i >> 1) % 3 == 0) ? 0xEE : sb[i]);
+	return ok;
+}
+
 /* MOVE16.count, checked on the core only after its number: on older cores the words act as other
    instructions */
 static int selfTestCount(void)
@@ -178,12 +236,18 @@ static int selfTestCount(void)
 	return ok;
 }
 
+static int wmTested = 0; /* the self-test result, kept while comparisons switch wmAvailable */
+
+/* modes 0-2 as above; 3 = MOVE16.count copies with sprites drawn without MOVE16.WM */
 int __vcmi_copy_mode_set(int mode)
 {
+	wmAvailable = wmTested && mode == COPY_NEW;
+	if (mode == 3)
+		mode = COPY_NEW;
 	if (mode == COPY_NEW && newAvailable != 1)
 		mode = COPY_MOVE16;
 	copyMode = mode;
-	return copyMode;
+	return copyMode == COPY_NEW && !wmAvailable && wmTested ? 3 : copyMode;
 }
 
 int __vcmi_copy_cycle(void)
@@ -196,6 +260,9 @@ void __vcmi_copy_mode_init(void)
 {
 	char value[16];
 	newAvailable = selfTestCount();
+	wmAvailable = wmTested = newAvailable && selfTestWm();
+	if (GetVar((STRPTR)"VCMI_NOWM", (STRPTR)value, sizeof(value), 0) >= 0)
+		wmAvailable = 0; /* comparisons: sprites with AMMX instead */
 	if (newAvailable)
 		copyMode = COPY_NEW; /* in a battle 3-5 % faster per frame than MOVE16 or move.l alone (core 12875) */
 	if (GetVar((STRPTR)"VCMI_COPY", (STRPTR)value, sizeof(value), 0) <= 0)
@@ -207,6 +274,9 @@ void __vcmi_copy_mode_init(void)
 	else if (!strcmp(value, "cycle"))
 	{
 		copyMode = COPY_MOVE16;
+		wmAvailable = 0;
 		cycle = 1;
 	}
+	else if (!strcmp(value, "wmcycle"))
+		cycle = 2; /* sprites with and without MOVE16.WM, alternating */
 }

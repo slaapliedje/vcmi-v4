@@ -6,6 +6,7 @@
 int __vcmi_copy_mode_set(int mode);
 void __vcmi_copy_mode_init(void);
 void __vcmi_copy_rect(void *dst, long dstPitch, const void *src, long srcPitch, size_t rowBytes, size_t rows);
+int __vcmi_copy_rect_keyed(void *dst, long dstPitch, const void *src, long srcPitch, size_t rowBytes, size_t rows);
 
 static unsigned char src[8192], dst[8192];
 
@@ -52,6 +53,39 @@ int main(void)
 					cases++;
 				}
 		printf("mode %d requested, %s used: %d copies, %d wrong\n", mode, names[got], cases, wrong);
+		bad += wrong;
+	}
+	/* keyed rectangles: RGB565 source with $F81F words, widths 0-40 and 400 words, heights 1-4 */
+	if (!__vcmi_copy_rect_keyed(0, 0, 0, 0, 0, 0))
+		printf("keyed rectangles: core cannot (no MOVE16.WM)\n");
+	else
+	{
+		static unsigned short ks[4 * 811];
+		static unsigned char kt[8192];
+		for (int i = 0; i < 4 * 811; i++) ks[i] = (i % 5 == 0 || i % 7 == 3) ? 0xF81F : (unsigned short)(0x2000 + i);
+		int cases = 0, wrong = 0;
+		for (int w = 0; w <= 400; w = w == 40 ? 400 : w + 1)
+			for (int h = 1; h <= 4; h++)
+				for (int o = 0; o < 3; o++)
+				{
+					memset(kt, 0xEE, sizeof(kt));
+					__vcmi_copy_rect_keyed(kt + 8 + o * 2, 1000, ks + o, 811 * 2, w * 2, h);
+					const unsigned char *kb = (const unsigned char *)ks;
+					for (int y = 0; y <= h && y * 1000 + 8 < (int)sizeof(kt) - 1000; y++)
+						for (int x = 0; x < 1000; x++)
+						{
+							int rel = x - o * 2;
+							unsigned char want = 0xEE;
+							if (y < h && rel >= 0 && rel < w * 2)
+							{
+								unsigned short word = ks[o + y * 811 + (rel >> 1)];
+								want = word == 0xF81F ? 0xEE : kb[(o + y * 811) * 2 + rel];
+							}
+							if (kt[8 + y * 1000 + x] != want) { if (wrong++ < 3) printf("  keyed w %d h %d o %d wrong at %d,%d\n", w, h, o, x, y); y = h + 1; break; }
+						}
+					cases++;
+				}
+		printf("keyed rectangles: %d, %d wrong\n", cases, wrong);
 		bad += wrong;
 	}
 	return bad ? 10 : 0;

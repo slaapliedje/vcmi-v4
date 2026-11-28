@@ -16,11 +16,16 @@ volatile ULONG trapped, trapNum, resumePC, outA0, outA1;
 extern void probeTrap(void);
 /* wmcount(src, dst, n, d2, d3): d2/d3 preset so that a register-held key shows up */
 extern void wmcount(const UBYTE *src, UBYTE *dst, ULONG n, ULONG d2v, ULONG d3v);
+/* wm16(src, dst): move16.wm (a0)+,(a1)+ = $0ED8,$D419 */
+extern void wm16(const UBYTE *src, UBYTE *dst);
 asm("   .text\n   .even\n"
     "   .globl _probeTrap\n_probeTrap:\n   move.l (sp)+,_trapNum\n   move.l #1,_trapped\n   move.l _resumePC,2(sp)\n   rte\n"
     "   .globl _wmcount\n_wmcount:\n   movem.l d2-d7/a2-a6,-(sp)\n   lea 9f(pc),a0\n   move.l a0,_resumePC\n"
     "   move.l 4+44(sp),a0\n   move.l 8+44(sp),a1\n   move.l 12+44(sp),d1\n   move.l 16+44(sp),d2\n   move.l 20+44(sp),d3\n"
-    "   .short 0x0cd0,0x1411\n   move.l a0,_outA0\n   move.l a1,_outA1\n9: movem.l (sp)+,d2-d7/a2-a6\n   rts\n");
+    "   .short 0x0cd0,0x1411\n   move.l a0,_outA0\n   move.l a1,_outA1\n9: movem.l (sp)+,d2-d7/a2-a6\n   rts\n"
+    "   .globl _wm16\n_wm16:\n   movem.l d2-d7/a2-a6,-(sp)\n   lea 9f(pc),a0\n   move.l a0,_resumePC\n"
+    "   move.l 4+44(sp),a0\n   move.l 8+44(sp),a1\n"
+    "   .short 0x0ed8,0xd419\n   move.l a0,_outA0\n   move.l a1,_outA1\n9: movem.l (sp)+,d2-d7/a2-a6\n   rts\n");
 
 static UBYTE *src, *dst;
 
@@ -85,6 +90,38 @@ int main(void)
                 }
             }
     printf("counts 0-15, all alignments, $F81F words skipped as words of the copy: %d of %d as expected\n", exact, total);
+
+    /* 3. move16.wm: 16 bytes, all alignments, key words at varying word positions of the copy */
+    trapped = 0;
+    wm16(src + 32, dst + 32);
+    if (trapped) { printf("move16.wm: trap %lu\n", (unsigned long)trapNum); me->tc_TrapCode = oldTrap; return 10; }
+    printf("move16.wm: address registers after one: src %+ld, dst %+ld\n", (long)(outA0 - (ULONG)(src + 32)), (long)(outA1 - (ULONG)(dst + 32)));
+    exact = 0; total = 0; shown = 0;
+    for (int pattern = 0; pattern < 256; pattern++) /* bit k: word k of the 8 is $F81F */
+        for (int so = 0; so < 16; so++)
+            for (int dt = 0; dt < 16; dt += (pattern & 15) ? 5 : 1) {
+                for (int i = 0; i < 128; i++) { src[i] = (UBYTE)(i * 7 + 1); dst[i] = 0xEE; }
+                for (int k = 0; k < 8; k++)
+                    if (pattern & (1 << k)) { src[32 + so + 2 * k] = 0xF8; src[32 + so + 2 * k + 1] = 0x1F; }
+                    else if (src[32 + so + 2 * k] == 0xF8 && src[32 + so + 2 * k + 1] == 0x1F) src[32 + so + 2 * k + 1] = 0x1E;
+                wm16(src + 32 + so, dst + 32 + dt);
+                int ok = 1;
+                for (int i = 0; i < 128 && ok; i++) {
+                    int rel = i - 32 - dt;
+                    UBYTE want = 0xEE;
+                    if (rel >= 0 && rel < 16)
+                        want = (pattern & (1 << (rel >> 1))) ? 0xEE : src[32 + so + rel];
+                    if (dst[i] != want) ok = 0;
+                }
+                total++;
+                if (ok) exact++;
+                else if (shown++ < 6) {
+                    printf("  pattern %02x src+%d dst+%d:", pattern, so, dt);
+                    for (int i = 30; i < 32 + dt + 18; i++) printf(" %02x", dst[i]);
+                    printf("\n");
+                }
+            }
+    printf("move16.wm: %d of %d copies as expected (every $F81F word pattern, all source alignments)\n", exact, total);
     me->tc_TrapCode = oldTrap;
     FreeVec(raw);
     return 0;

@@ -162,7 +162,7 @@ index f8e6069..8d6bc5b 100644
  		else
  		{
 diff --git a/client/GameEngine.cpp b/client/GameEngine.cpp
-index 210b7cd..7df562f 100644
+index 210b7cd..65df7d1 100644
 --- a/client/GameEngine.cpp
 +++ b/client/GameEngine.cpp
 @@ -8,6 +8,7 @@
@@ -202,7 +202,7 @@ index 210b7cd..7df562f 100644
  	for (;;)
  	{
  		input().fetchEvents();
-@@ -135,20 +149,112 @@ void GameEngine::fakeMouseMove()
+@@ -135,20 +149,114 @@ void GameEngine::fakeMouseMove()
  		lastFrameRendered = now;
  		updateFrame();
  		screenHandlerInstance->presentScreenTexture();
@@ -259,10 +259,12 @@ index 210b7cd..7df562f 100644
 +				static int copyMode = 0;
 +				report("Frame stats", screenName, window);
 +				window = Stats{done};
-+				if(__vcmi_copy_cycle())
++				if(const int cycle = __vcmi_copy_cycle())
 +				{
++					if(cycle == 2 && copyMode < 2)
++						copyMode = 2; // the first window of a wmcycle run
 +					logGlobal->info("Copy mode in these stats: %d", copyMode);
-+					copyMode = __vcmi_copy_mode_set((copyMode + 1) % 3);
++					copyMode = __vcmi_copy_mode_set(cycle == 1 ? (copyMode + 1) % 3 : (copyMode == 2 ? 3 : 2));
 +				}
 +			}
 +			// An AI thinking below the GUI's priority only runs while the GUI waits. A frame that took
@@ -315,7 +317,7 @@ index 210b7cd..7df562f 100644
  
  	// before the redraw, so that a window that was only covered can reclaim its layer
  	screenHandlerInstance->clearReleasedLayers();
-@@ -157,8 +263,10 @@ void GameEngine::updateFrame()
+@@ -157,8 +265,10 @@ void GameEngine::updateFrame()
  
  	if (settings["video"]["performanceOverlay"]["show"].Bool())
  		drawPerformanceOverlay();
@@ -326,7 +328,7 @@ index 210b7cd..7df562f 100644
  
  	windows().onFrameRendered();
  	ENGINE->cursor().update();
-@@ -166,6 +274,9 @@ void GameEngine::updateFrame()
+@@ -166,6 +276,9 @@ void GameEngine::updateFrame()
  
  GameEngine::~GameEngine()
  {
@@ -7103,10 +7105,10 @@ index 2fef928..17211fc 100644
  	SDL_Window * createWindow();
 diff --git a/clientsdl2/render/Sprite565.cpp b/clientsdl2/render/Sprite565.cpp
 new file mode 100644
-index 0000000..6535d5d
+index 0000000..d45b662
 --- /dev/null
 +++ b/clientsdl2/render/Sprite565.cpp
-@@ -0,0 +1,488 @@
+@@ -0,0 +1,511 @@
 +/*
 + * Sprite565.cpp, part of VCMI engine
 + *
@@ -7118,6 +7120,10 @@ index 0000000..6535d5d
 + */
 +#include "StdInc.h"
 +#include "Sprite565.h"
++
++#ifdef VCMI_AMIGA
++#include <vcmi_fastcopy.h>
++#endif
 +
 +#include "PaletteBlit.h"
 +
@@ -7559,7 +7565,26 @@ index 0000000..6535d5d
 +		if(begin < end)
 +			shadowRow(mask.data() + sy * image.maskPitch + (begin >> 2), begin & 3, out + (begin - srcx), end - begin, quarter, ammx);
 +	};
-+	for(int y = 0; y < h; ++y)
++	bool rowsDone = false;
++#ifdef VCMI_AMIGA
++	// Cores with MOVE16.WM: the shadows row by row, then the colour plane in one call (rows around 16-byte
++	// blocks, $F81F words not written). Shadow and colour pixels never overlap, so the order is free
++	if(image.keyed && __vcmi_copy_rect_keyed(nullptr, 0, nullptr, 0, 0, 0))
++	{
++		for(int y = 0; y < h; ++y)
++		{
++			auto * out = reinterpret_cast<uint16_t *>(dstBase + y * dst->pitch);
++			const int sy = srcy + y;
++			if(!image.shadow50.empty())
++				shadowPass(image.shadow50, image.shadow50Spans[sy], sy, out, false);
++			if(!image.shadow25.empty())
++				shadowPass(image.shadow25, image.shadow25Spans[sy], sy, out, true);
++		}
++		__vcmi_copy_rect_keyed(dstBase, dst->pitch, image.color.data() + srcy * image.w + srcx, image.w * 2, static_cast<size_t>(w) * 2, h);
++		rowsDone = true;
++	}
++#endif
++	for(int y = 0; y < h && !rowsDone; ++y)
 +	{
 +		auto * out = reinterpret_cast<uint16_t *>(dstBase + y * dst->pitch);
 +		const int sy = srcy + y;
