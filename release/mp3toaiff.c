@@ -20,6 +20,9 @@
 #include <string.h>
 #include <strings.h>
 #include <time.h>
+#ifdef __amigaos__
+#include <proto/dos.h>
+#endif
 
 static void be32(unsigned char *p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
 static void be16(unsigned char *p, unsigned v) { p[0] = v >> 8; p[1] = v; }
@@ -99,7 +102,13 @@ static int convert(const char *from, const char *to)
 	}
 	if (fclose(out) || failed) { remove(part); return 1; }
 	remove(to);
-	if (rename(part, to)) { printf("  cannot rename %s\n", part); return 1; }
+#ifdef __amigaos__
+	/* newlib's rename() is link() + unlink(), and AmigaDOS has no link() */
+	if (!Rename((CONST_STRPTR)part, (CONST_STRPTR)to)) {
+#else
+	if (rename(part, to)) {
+#endif
+		printf("  cannot rename %s\n", part); return 1; }
 	return 0;
 }
 
