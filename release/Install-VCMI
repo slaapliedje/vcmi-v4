@@ -1,0 +1,179 @@
+; Install-VCMI: installs VCMI (an open engine for Heroes of Might and Magic III) on an Apollo
+; Vampire V4, and copies the game data from the player's own copy of Heroes III.
+; Installer language as documented for Installer 43/44 (AmigaOS 3.1-3.9) and Installer 47 (3.2).
+
+(set #version "%VERSION%")
+(set #need-program 30000000)  ; program and VCMI's own files, bytes
+(set #need-data 300000000)    ; Heroes III archives and maps
+(set #need-music 870000000)   ; 57 tracks as 16-bit PCM AIFF
+
+(if (< (/ @installer-version 65536) 43)
+  (abort "This installer needs Installer 43 or later (AmigaOS 3.1.4 and later have it).")
+)
+
+(welcome
+  (cat "VCMI " #version " for the Apollo Vampire V4.\n\n"
+       "VCMI is an open engine for Heroes of Might and Magic III. It needs the data of your own "
+       "copy of the game: Shadow of the Dragon or the Complete edition (for example from GOG).\n")
+)
+
+; ------------------------------------------------------------------ where to
+(set #base
+  (askdir
+    (prompt "Where should VCMI be installed? A drawer called \"VCMI\" will be made there.")
+    (help "Pick a drawer on a hard disk partition with about 1.2 GB free: the program, the "
+          "Heroes III data and the music. The music alone takes about 870 MB, because it is "
+          "stored uncompressed so that the V4 can play it without decoding.\n\n"
+          @askdir-help)
+    (default (if (exists "Games:" (noreq)) "Games:" "Work:"))
+    (disk)
+  )
+)
+(set @default-dest (tackon #base "VCMI"))
+
+(set #free (getdiskspace #base))
+; very large volumes can report less than nothing: then the space is not checked
+(if (and (> #free 0) (< #free (+ #need-program #need-data)))
+  (abort (cat "There is not enough free space on " #base ".\n\n"
+              "VCMI needs about 330 MB for the program and the game data, plus about 870 MB "
+              "for the music."))
+)
+
+; ------------------------------------------------------------------ program
+(copyfiles
+  (prompt "Copying VCMI.")
+  (help @copyfiles-help)
+  (source "VCMI")
+  (dest @default-dest)
+  (all)
+  (infos)
+  (optional "force")
+)
+(if (not (exists (tackon @default-dest "user/config/settings.json")))
+  (copyfiles
+    (prompt "Copying the default settings.")
+    (help @copyfiles-help)
+    (source "Defaults/settings.json")
+    (dest (tackon @default-dest "user/config"))
+  )
+)
+(if (not (exists (tackon #base "VCMI.info")))
+  (copyfiles
+    (prompt "Copying the drawer icon.")
+    (help @copyfiles-help)
+    (source "Defaults/VCMI.info")
+    (dest #base)
+  )
+)
+
+; ------------------------------------------------------------------ game data
+(set #src "")
+(set #ok 0)
+(until #ok
+  (set #src
+    (askdir
+      (prompt "Where are your Heroes III files? Pick the drawer that holds \"Data\" and \"Maps\" "
+              "(and \"Mp3\" for the music).")
+      (help "Copy your installed Heroes III folder to the Amiga first, any way you like (network, "
+            "CF or SD card, CD). Or run prepare-data.py on a PC: it makes a folder with the data "
+            "and the music already converted.\n\n"
+            "The files needed are Data/H3bitmap.lod, Data/H3sprite.lod, Data/Heroes3.snd, "
+            "Data/H3ab_bmp.lod and Data/H3ab_spr.lod.\n\n"
+            @askdir-help)
+      (default #base)
+      (disk)
+    )
+  )
+  (set #data (tackon #src "Data"))
+  ; AND takes two expressions: the five checks nested
+  (set #ok
+    (and (= (exists (tackon #data "H3bitmap.lod") (noreq)) 1)
+      (and (= (exists (tackon #data "H3sprite.lod") (noreq)) 1)
+        (and (= (exists (tackon #data "Heroes3.snd") (noreq)) 1)
+          (and (= (exists (tackon #data "H3ab_bmp.lod") (noreq)) 1)
+               (= (exists (tackon #data "H3ab_spr.lod") (noreq)) 1)))))
+  )
+  (if (not #ok)
+    (message (cat "The Heroes III files were not found in " #src ".\n\n"
+                  "Pick the drawer that contains the \"Data\" drawer, with H3bitmap.lod, H3sprite.lod, "
+                  "Heroes3.snd, H3ab_bmp.lod and H3ab_spr.lod in it. VCMI needs Shadow of the Dragon "
+                  "or the Complete edition."))
+  )
+)
+
+(copyfiles
+  (prompt "Copying the Heroes III data.")
+  (help @copyfiles-help)
+  (source #data)
+  (dest (tackon @default-dest "Data"))
+  (pattern "#?.(lod|snd)")
+  (files)
+  (optional "force")
+)
+(if (= (exists (tackon #src "Maps") (noreq)) 2)
+  (copyfiles
+    (prompt "Copying the maps and campaigns.")
+    (help @copyfiles-help)
+    (source (tackon #src "Maps"))
+    (dest (tackon @default-dest "Maps"))
+    (pattern "#?.(h3m|h3c)")
+    (files)
+    (optional "force")
+  )
+)
+
+; ------------------------------------------------------------------ music
+(set #mp3dir (tackon #src "Mp3"))
+(set #aiffs 0)
+(set #mp3s 0)
+(if (= (exists #mp3dir (noreq)) 2)
+  (
+    (foreach #mp3dir "#?.aiff" (set #aiffs (+ #aiffs 1)))
+    (foreach #mp3dir "#?.mp3" (set #mp3s (+ #mp3s 1)))
+  )
+)
+(if (> #aiffs 0)
+  (copyfiles
+    (prompt "Copying the music (already converted).")
+    (help @copyfiles-help)
+    (source #mp3dir)
+    (dest (tackon @default-dest "Mp3"))
+    (pattern "#?.aiff")
+    (files)
+    (optional "force")
+  )
+  (if (> #mp3s 0)
+    (if (= 0
+          (askchoice
+            (prompt (cat "Found " #mp3s " music tracks as MP3. VCMI plays music as AIFF, which the V4 "
+                         "plays without decoding. Convert them now?"))
+            (help "Converting takes about 30 minutes on a V4 and needs about 870 MB. A window shows "
+                  "the progress. You can also convert later: run\n\n"
+                  "  mp3toaiff <Heroes III>/Mp3 <VCMI>/Mp3\n\n"
+                  "from the VCMI drawer, or use prepare-data.py on a PC. Without music the game "
+                  "plays normally, in silence.")
+            (choices "Convert now (about 30 minutes)" "Skip the music for now")
+            (default 0)
+          ))
+      (
+        (if (and (> #free 0) (< #free (+ #need-program #need-data #need-music)))
+          (message "There may not be enough free space for all the music: tracks are converted "
+                   "until the disk is full, and the rest can be converted later.")
+        )
+        (if (not (exists (tackon @default-dest "Mp3")))
+          (makedir (tackon @default-dest "Mp3"))
+        )
+        (working "Converting the music. A window shows the progress; this takes about 30 minutes.")
+        (run (cat "\"" (tackon @default-dest "mp3toaiff") "\" \"" #mp3dir "\" \"" (tackon @default-dest "Mp3") "\""
+                  " >CON:0/20/640/200/VCMI music conversion/AUTO/CLOSE/WAIT"))
+      )
+    )
+  )
+)
+
+(exit
+  (cat "VCMI is installed in " @default-dest ".\n\n"
+       "Start it from the VCMI icon. It opens its own 800x600 screen in 16 bit; quit from the game's "
+       "menu. Saved games and settings are in the drawer \"user\".\n\n"
+       "Read ReadMe.txt for the keys, the known limits and where the source code is.")
+)

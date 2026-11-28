@@ -1,0 +1,22 @@
+{
+	"general" : {
+		"music" : 88,
+		"sound" : 88
+	},
+	"logging" : {
+		"loggers" : [
+			{
+				"domain" : "global",
+				"level" : "info"
+			}
+		]
+	},
+	"video" : {
+		"realFullscreen" : true,
+		"resolution" : {
+			"height" : 600,
+			"scaling" : 100,
+			"width" : 800
+		}
+	}
+}

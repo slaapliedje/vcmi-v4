@@ -36,3 +36,6 @@
 !/release/*.c
 !/release/*.txt
 !/release/*.md
+!/release/*.sh
+!/release/Install-VCMI
+!/release/defaults/

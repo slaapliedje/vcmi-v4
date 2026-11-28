@@ -80,7 +80,7 @@ index 28551e9..6829b98 100644
  	template <class T>
  	inline void hash_combine(std::size_t& seed, const T& v)
 diff --git a/client/CServerHandler.cpp b/client/CServerHandler.cpp
-index 6e601d5..6bc22ae 100644
+index 6e601d5..0cc80c1 100644
 --- a/client/CServerHandler.cpp
 +++ b/client/CServerHandler.cpp
 @@ -207,8 +207,8 @@ INetworkHandler & CServerHandler::getNetworkHandler()
@@ -120,13 +120,13 @@ index 6e601d5..6bc22ae 100644
 +	const auto end = std::chrono::steady_clock::now();
 +	auto ms = [](std::chrono::steady_clock::duration d) { return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(d).count()); };
 +	if(end - applyStart >= std::chrono::milliseconds(40))
-+		logNetwork->info("Slow pack %s: %d ms (lock wait %d)", typeid(*pack).name(), ms(end - applyStart), ms(applyStart - lockStart));
++		if(vcmiStats()) logNetwork->info("Slow pack %s: %d ms (lock wait %d)", typeid(*pack).name(), ms(end - applyStart), ms(applyStart - lockStart));
 +#endif
  }
  
  void CServerHandler::onDisconnected(const std::shared_ptr<INetworkConnection> & connection, const std::string & errorMessage)
 diff --git a/client/Client.cpp b/client/Client.cpp
-index f8e6069..8d6bc5b 100644
+index f8e6069..c5f47df 100644
 --- a/client/Client.cpp
 +++ b/client/Client.cpp
 @@ -601,10 +601,13 @@ void CClient::battleStarted(const BattleID & battleID)
@@ -154,7 +154,7 @@ index f8e6069..8d6bc5b 100644
 +			ScopedBackgroundPriority background;
 +			const auto started = std::chrono::steady_clock::now();
  			activateStack();
-+			logGlobal->info("Battle AI move: %d ms", static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count()));
++			if(vcmiStats()) logGlobal->info("Battle AI move: %d ms", static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count()));
 +#else
 +			activateStack();
 +#endif
@@ -162,7 +162,7 @@ index f8e6069..8d6bc5b 100644
  		else
  		{
 diff --git a/client/GameEngine.cpp b/client/GameEngine.cpp
-index 210b7cd..65df7d1 100644
+index 210b7cd..aac12ee 100644
 --- a/client/GameEngine.cpp
 +++ b/client/GameEngine.cpp
 @@ -8,6 +8,7 @@
@@ -232,20 +232,20 @@ index 210b7cd..65df7d1 100644
 +				const double seconds = std::chrono::duration<double>(done - st.start).count();
 +				const double busyMs = std::chrono::duration<double, std::milli>(st.busy).count();
 +				const double waitMs = st.waitUs / 1000.0;
-+				logGlobal->info("%s: %d frames in %.1f s (%.1f FPS), %.1f ms per frame drawing, %.1f ms waiting [%s]", what, st.frames, seconds, st.frames / seconds, (busyMs - waitMs) / st.frames, waitMs / st.frames, name);
++				if(vcmiStats()) logGlobal->info("%s: %d frames in %.1f s (%.1f FPS), %.1f ms per frame drawing, %.1f ms waiting [%s]", what, st.frames, seconds, st.frames / seconds, (busyMs - waitMs) / st.frames, waitMs / st.frames, name);
 +			};
 +			if(top != screenName)
 +			{
 +				if(screen.frames > 0 && done - screen.start >= std::chrono::milliseconds(500))
 +					report("Screen stats", screenName, screen);
-+				logGlobal->info("Screen: %s", top);
++				if(vcmiStats()) logGlobal->info("Screen: %s", top);
 +				screenName = top;
 +				screen = Stats{done};
 +			}
 +			if(done - now >= std::chrono::milliseconds(70))
 +			{
 +				auto ms = [](std::chrono::steady_clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
-+				logGlobal->info("Slow frame: %.0f ms (lock wait %.0f, display wait %.0f; update %.0f, events %.0f, redraw %.0f, texture %.0f) [%s]", ms(done - now), ms(frameLockWait), waitUs / 1000.0, ms(framePhase[0]), ms(framePhase[1]), ms(framePhase[2]), ms(framePhase[3]), top);
++				if(vcmiStats()) logGlobal->info("Slow frame: %.0f ms (lock wait %.0f, display wait %.0f; update %.0f, events %.0f, redraw %.0f, texture %.0f) [%s]", ms(done - now), ms(frameLockWait), waitUs / 1000.0, ms(framePhase[0]), ms(framePhase[1]), ms(framePhase[2]), ms(framePhase[3]), top);
 +			}
 +			for(Stats * st : {&window, &screen})
 +			{
@@ -263,7 +263,7 @@ index 210b7cd..65df7d1 100644
 +				{
 +					if(cycle == 2 && copyMode < 2)
 +						copyMode = 2; // the first window of a wmcycle run
-+					logGlobal->info("Copy mode in these stats: %d", copyMode);
++					if(vcmiStats()) logGlobal->info("Copy mode in these stats: %d", copyMode);
 +					copyMode = __vcmi_copy_mode_set(cycle == 1 ? (copyMode + 1) % 3 : (copyMode == 2 ? 3 : 2));
 +				}
 +			}
@@ -537,18 +537,19 @@ index 1d5c562..c160e74 100644
  	void initializeProjectile();
  	void emitProjectile();
 diff --git a/client/battle/BattleFieldController.cpp b/client/battle/BattleFieldController.cpp
-index 09056f8..79a12d3 100644
+index 09056f8..7f6ee99 100644
 --- a/client/battle/BattleFieldController.cpp
 +++ b/client/battle/BattleFieldController.cpp
-@@ -8,6 +8,7 @@
+@@ -8,6 +8,8 @@
   *
   */
  #include "StdInc.h"
++#include "../../lib/CThreadHelper.h"
 +#include <boost/core/demangle.hpp>
  #include "BattleFieldController.h"
  
  #include "BattleActionsController.h"
-@@ -44,6 +45,10 @@
+@@ -44,6 +46,10 @@
  #include "render/IImage.h"
  #include "render/IRenderHandler.h"
  #include "render/IScreenHandler.h"
@@ -559,7 +560,7 @@ index 09056f8..79a12d3 100644
  
  #include "../../lib/BattleFieldHandler.h"
  #include "../../lib/CConfigHandler.h"
-@@ -177,8 +182,55 @@ BattleFieldController::BattleFieldController(BattleInterface & owner):
+@@ -177,8 +183,55 @@ BattleFieldController::BattleFieldController(BattleInterface & owner):
  
  	updateAccessibleHexes();
  	addUsedEvents(LCLICK | SHOW_POPUP | MOVE | TIME | GESTURE | KEYBOARD | INPUT_MODE_CHANGE | CONTROLLER_AXIS);
@@ -615,7 +616,7 @@ index 09056f8..79a12d3 100644
  bool BattleFieldController::usesNativeController() const
  {
  	return nativeController && ENGINE->input().getCurrentInputMode() == InputMode::CONTROLLER;
-@@ -569,6 +621,14 @@ void BattleFieldController::showPopupWindow(const Point & cursorPosition)
+@@ -569,6 +622,14 @@ void BattleFieldController::showPopupWindow(const Point & cursorPosition)
  		owner.actionsController->onHexRightClicked(selectedHex);
  }
  
@@ -630,7 +631,7 @@ index 09056f8..79a12d3 100644
  void BattleFieldController::renderBattlefield(Canvas & canvas)
  {
  	Rect renderPos = pos;
-@@ -576,6 +636,34 @@ void BattleFieldController::renderBattlefield(Canvas & canvas)
+@@ -576,6 +637,34 @@ void BattleFieldController::renderBattlefield(Canvas & canvas)
  	renderPos.y += shakeOffset.y;
  	Canvas clippedCanvas(canvas, renderPos);
  
@@ -655,7 +656,7 @@ index 09056f8..79a12d3 100644
 +	{
 +		auto ms = [&](int i) { return std::chrono::duration<double, std::milli>(spent[i]).count() / frames; };
 +		auto per = [&](std::chrono::steady_clock::duration d) { return std::chrono::duration<double, std::milli>(d).count() / frames; };
-+		logGlobal->info("Battlefield ms per frame: background %.2f (hex search %.2f, hex draw %.2f) objects %.2f projectiles %.2f", ms(0), per(highlightSearch), per(highlightDraw), ms(1), ms(2));
++		if(vcmiStats()) logGlobal->info("Battlefield ms per frame: background %.2f (hex search %.2f, hex draw %.2f) objects %.2f projectiles %.2f", ms(0), per(highlightSearch), per(highlightDraw), ms(1), ms(2));
 +		highlightSearch = highlightDraw = {};
 +		spent[0] = spent[1] = spent[2] = {};
 +		frames = 0;
@@ -665,7 +666,7 @@ index 09056f8..79a12d3 100644
  	showBackground(clippedCanvas);
  
  	BattleRenderer renderer(owner);
-@@ -583,10 +671,38 @@ void BattleFieldController::renderBattlefield(Canvas & canvas)
+@@ -583,10 +672,38 @@ void BattleFieldController::renderBattlefield(Canvas & canvas)
  	renderer.execute(clippedCanvas);
  
  	owner.projectilesController->render(clippedCanvas);
@@ -704,7 +705,7 @@ index 09056f8..79a12d3 100644
  	if (owner.stacksController->getActiveStack() != nullptr )
  		showBackgroundImageWithHexes(canvas);
  	else
-@@ -597,7 +713,18 @@ void BattleFieldController::showBackground(Canvas & canvas)
+@@ -597,7 +714,18 @@ void BattleFieldController::showBackground(Canvas & canvas)
  
  void BattleFieldController::showBackgroundImage(Canvas & canvas)
  {
@@ -724,7 +725,7 @@ index 09056f8..79a12d3 100644
  
  	owner.obstacleController->showAbsoluteObstacles(canvas);
  	if ( owner.siegeController )
-@@ -664,6 +791,9 @@ void BattleFieldController::redrawBackgroundWithHexes()
+@@ -664,6 +792,9 @@ void BattleFieldController::redrawBackgroundWithHexes()
  void BattleFieldController::rebuildBackgroundWithHexes()
  {
  	backgroundNeedsRebuild = false;
@@ -734,7 +735,7 @@ index 09056f8..79a12d3 100644
  	ensureBackgroundCanvas();
  
  	const CStack *activeStack = owner.stacksController->getActiveStack();
-@@ -727,7 +857,22 @@ BattleHexArray BattleFieldController::getMovementRangeForHoveredStack()
+@@ -727,7 +858,22 @@ BattleHexArray BattleFieldController::getMovementRangeForHoveredStack()
  		return BattleHexArray();
  
  	auto hoveredStack = getHoveredStack();
@@ -757,7 +758,7 @@ index 09056f8..79a12d3 100644
  }
  
  BattleHexArray BattleFieldController::getHighlightedHexesForMovementTarget()
-@@ -852,6 +997,24 @@ void BattleFieldController::calculateRangeLimitAndHighlightImages(const BattleHe
+@@ -852,6 +998,24 @@ void BattleFieldController::calculateRangeLimitAndHighlightImages(const BattleHe
  
  void BattleFieldController::showHighlightedHexes(Canvas & canvas)
  {
@@ -782,7 +783,7 @@ index 09056f8..79a12d3 100644
  	BattleHexArray rangedFullDamageLimitHexes;
  	BattleHexArray shootingRangeLimitHexes;
  
-@@ -866,7 +1029,7 @@ void BattleFieldController::showHighlightedHexes(Canvas & canvas)
+@@ -866,7 +1030,7 @@ void BattleFieldController::showHighlightedHexes(Canvas & canvas)
  
  	const CStack * hoveredStack = getHoveredStack();
  	if(!hoveredStack && hoveredHex == BattleHex::INVALID)
@@ -791,7 +792,7 @@ index 09056f8..79a12d3 100644
  
  	// skip range limit calculations if unit hovered is not a shooter
  	if(hoveredStack && hoveredStack->isShooter())
-@@ -899,26 +1062,27 @@ void BattleFieldController::showHighlightedHexes(Canvas & canvas)
+@@ -899,26 +1063,27 @@ void BattleFieldController::showHighlightedHexes(Canvas & canvas)
  
  		if(stackMovement && mouse) // area where hovered stackMovement can move shown with highlight. Because also affected by mouse cursor, shade as well
  		{
@@ -825,7 +826,7 @@ index 09056f8..79a12d3 100644
  }
  
  Rect BattleFieldController::hexPositionLocal(const BattleHex & hex) const
-@@ -1096,6 +1260,19 @@ bool BattleFieldController::stackCountOutsideHex(const BattleHex & number) const
+@@ -1096,6 +1261,19 @@ bool BattleFieldController::stackCountOutsideHex(const BattleHex & number) const
  
  void BattleFieldController::showAll(Canvas & to)
  {
@@ -845,7 +846,7 @@ index 09056f8..79a12d3 100644
  	show(to);
  }
  
-@@ -1253,6 +1430,268 @@ void BattleFieldController::showControllerPrompts(Canvas & canvas)
+@@ -1253,6 +1431,268 @@ void BattleFieldController::showControllerPrompts(Canvas & canvas)
  	}
  }
  
@@ -1032,7 +1033,7 @@ index 09056f8..79a12d3 100644
 +				{
 +					damage.push_back(child->pos);
 +					if(!listed)
-+						logGlobal->info("Battlefield overlay: %s %dx%d@%d,%d", boost::core::demangle(typeid(*child).name()), child->pos.w, child->pos.h, child->pos.x, child->pos.y);
++						if(vcmiStats()) logGlobal->info("Battlefield overlay: %s %dx%d@%d,%d", boost::core::demangle(typeid(*child).name()), child->pos.w, child->pos.h, child->pos.x, child->pos.y);
 +				}
 +			listed = true;
 +		}
@@ -1057,7 +1058,7 @@ index 09056f8..79a12d3 100644
 +			std::string list;
 +			for(const auto & r : damage)
 +				list += boost::str(boost::format(" %dx%d@%d,%d") % r.w % r.h % r.x % r.y);
-+			logGlobal->info("Battlefield whole (%s):%s", reason, list);
++			if(vcmiStats()) logGlobal->info("Battlefield whole (%s):%s", reason, list);
 +		}
 +	}
 +	if(reason)
@@ -1104,7 +1105,7 @@ index 09056f8..79a12d3 100644
 +		std::string reasons;
 +		for(const auto & [name, count] : incrementalStats.wholeReasons)
 +			reasons += boost::str(boost::format(" %s=%d") % name % count);
-+		logGlobal->info("Battlefield frames: %d incremental, %d whole, %d direct; %.0f%% of the field redrawn; whole:%s", incrementalStats.incremental, incrementalStats.whole, incrementalStats.direct, share, reasons);
++		if(vcmiStats()) logGlobal->info("Battlefield frames: %d incremental, %d whole, %d direct; %.0f%% of the field redrawn; whole:%s", incrementalStats.incremental, incrementalStats.whole, incrementalStats.direct, share, reasons);
 +		incrementalStats = IncrementalStats{};
 +	}
 +	return true;
@@ -1114,7 +1115,7 @@ index 09056f8..79a12d3 100644
  void BattleFieldController::show(Canvas & to)
  {
  	if(usesGpuLayer())
-@@ -1279,6 +1718,10 @@ void BattleFieldController::show(Canvas & to)
+@@ -1279,6 +1719,10 @@ void BattleFieldController::show(Canvas & to)
  
  	CanvasClipRectGuard guard(to, pos);
  
@@ -1249,7 +1250,7 @@ index 51c8bc3..73b6d33 100644
  	play();
  
 diff --git a/client/battle/BattleInterface.cpp b/client/battle/BattleInterface.cpp
-index ed52a8b..4078123 100644
+index ed52a8b..7415391 100644
 --- a/client/battle/BattleInterface.cpp
 +++ b/client/battle/BattleInterface.cpp
 @@ -35,6 +35,9 @@
@@ -1338,7 +1339,7 @@ index ed52a8b..4078123 100644
 +	}
 +	// taken from the back
 +	std::reverse(effectPreloads.begin(), effectPreloads.end());
-+	logGlobal->info("Battle effects to preload: %d (%d spells)", effectPreloads.size(), spells.size());
++	if(vcmiStats()) logGlobal->info("Battle effects to preload: %d (%d spells)", effectPreloads.size(), spells.size());
 +}
 +
 +void BattleInterface::preloadEffectStep()
@@ -1496,18 +1497,19 @@ index 20c8e3e..cc27c12 100644
  	}
  };
 diff --git a/client/battle/BattleWindow.cpp b/client/battle/BattleWindow.cpp
-index 772de42..f392a43 100644
+index 772de42..050c251 100644
 --- a/client/battle/BattleWindow.cpp
 +++ b/client/battle/BattleWindow.cpp
-@@ -8,6 +8,7 @@
+@@ -8,6 +8,8 @@
   *
   */
  #include "StdInc.h"
++#include "../../lib/CThreadHelper.h"
 +#include <boost/core/demangle.hpp>
  #include "BattleWindow.h"
  
  #include "BattleActionsController.h"
-@@ -414,7 +415,32 @@ void BattleWindow::showStickyHeroWindows()
+@@ -414,7 +416,32 @@ void BattleWindow::showStickyHeroWindows()
  void BattleWindow::updateQueue()
  {
  	queue->update();
@@ -1541,7 +1543,7 @@ index 772de42..f392a43 100644
  }
  
  Rect BattleWindow::controllerPromptArea(Rect field) const
-@@ -1012,8 +1038,41 @@ void BattleWindow::showAll(Canvas & to)
+@@ -1012,8 +1039,41 @@ void BattleWindow::showAll(Canvas & to)
  
  void BattleWindow::show(Canvas & to)
  {
@@ -1571,7 +1573,7 @@ index 772de42..f392a43 100644
 +		std::string list;
 +		for(const auto & [name, d] : spent)
 +			list += boost::str(boost::format(" %s=%.2f") % name % (std::chrono::duration<double, std::milli>(d).count() / frames));
-+		logGlobal->info("Battle show ms per frame:%s", list);
++		if(vcmiStats()) logGlobal->info("Battle show ms per frame:%s", list);
 +		spent.clear();
 +		frames = 0;
 +		since = t;
@@ -1803,18 +1805,19 @@ index 86a4487..9f04b0b 100644
  		// if FPS is higher than it should be, then wait some time
  		std::this_thread::sleep_for(targetFrameTime - timeSpentBusy);
 diff --git a/client/gui/WindowHandler.cpp b/client/gui/WindowHandler.cpp
-index a493783..09eadc8 100644
+index a493783..056285e 100644
 --- a/client/gui/WindowHandler.cpp
 +++ b/client/gui/WindowHandler.cpp
-@@ -8,6 +8,7 @@
+@@ -8,6 +8,8 @@
   *
   */
  #include "StdInc.h"
++#include "../../lib/CThreadHelper.h"
 +#include <boost/core/demangle.hpp>
  #include "WindowHandler.h"
  
  #include "GameEngine.h"
-@@ -104,6 +105,54 @@ bool WindowHandler::isTopWindow(IShowActivatable * window) const
+@@ -104,6 +106,54 @@ bool WindowHandler::isTopWindow(IShowActivatable * window) const
  void WindowHandler::totalRedraw()
  {
  	totalRedrawRequested = true;
@@ -1869,7 +1872,7 @@ index a493783..09eadc8 100644
  }
  
  void WindowHandler::requestRedraw(CIntObject * object)
-@@ -133,8 +182,14 @@ void WindowHandler::processPendingRedraws()
+@@ -133,8 +183,14 @@ void WindowHandler::processPendingRedraws()
  	if(pending.empty())
  		return;
  
@@ -1884,7 +1887,7 @@ index a493783..09eadc8 100644
  	for(CIntObject * object : pending)
  		object->showAll(target);
  }
-@@ -156,10 +211,45 @@ void WindowHandler::simpleRedraw()
+@@ -156,10 +212,45 @@ void WindowHandler::simpleRedraw()
  {
  	processPendingRedraws();
  
@@ -1907,7 +1910,7 @@ index a493783..09eadc8 100644
 +			for(const auto & [name, count] : redrawRequesters)
 +				list += " " + name + "=" + std::to_string(count);
 +			redrawRequesters.clear();
-+			logGlobal->info("Total redraws: %d of %d frames (%d as changes); redraws:%s", totals, frames, changes, list);
++			if(vcmiStats()) logGlobal->info("Total redraws: %d of %d frames (%d as changes); redraws:%s", totals, frames, changes, list);
 +			frames = totals = changes = 0;
 +			since = std::chrono::steady_clock::now();
 +		}
@@ -5299,7 +5302,7 @@ index 0000000..4e430ec
 +}
 +}
 diff --git a/clientsdl2/render/RenderHandler.cpp b/clientsdl2/render/RenderHandler.cpp
-index a7d6d68..1ec3fcc 100644
+index a7d6d68..8cd229f 100644
 --- a/clientsdl2/render/RenderHandler.cpp
 +++ b/clientsdl2/render/RenderHandler.cpp
 @@ -80,7 +80,10 @@ std::shared_ptr<CDefFile> RenderHandler::getAnimationFile(const AnimationPath &
@@ -5373,7 +5376,7 @@ index a7d6d68..1ec3fcc 100644
 +			std::string list;
 +			for(size_t i = 0; i < std::min<size_t>(sorted.size(), 12); ++i)
 +				list += " " + sorted[i].second + "=" + std::to_string(sorted[i].first);
-+			logGlobal->info("Image loads:%s", list);
++			if(vcmiStats()) logGlobal->info("Image loads:%s", list);
 +			loads.clear();
 +			since = std::chrono::steady_clock::now();
 +		}
@@ -7731,20 +7734,21 @@ index 9eb5d61..5856841 100644
  
  	texts/TextOperations.h
 diff --git a/lib/CThreadHelper.cpp b/lib/CThreadHelper.cpp
-index d32e53b..237480c 100644
+index d32e53b..0e9139b 100644
 --- a/lib/CThreadHelper.cpp
 +++ b/lib/CThreadHelper.cpp
-@@ -14,6 +14,9 @@
+@@ -14,6 +14,10 @@
  	#include <windows.h>
  #elif defined(VCMI_HAIKU)
  	#include <OS.h>
 +#elif defined(VCMI_AMIGA)
 +	#include <pthread.h>
 +	#include <proto/exec.h>
++	#include <proto/dos.h>
  #elif !defined(VCMI_APPLE) && !defined(VCMI_FREEBSD) && \
  	!defined(VCMI_HURD) && !defined(VCMI_OPENBSD)
  	#include <sys/prctl.h>
-@@ -23,6 +26,7 @@
+@@ -23,6 +27,7 @@
  	#include <tbb/task_arena.h>
  #endif
  #include <sstream>
@@ -7752,15 +7756,12 @@ index d32e53b..237480c 100644
  
  static thread_local std::string threadNameForLogging;
  
-@@ -96,9 +100,50 @@ void setThreadName(const std::string &name)
+@@ -96,9 +101,53 @@ void setThreadName(const std::string &name)
  	pthread_setname_np(pthread_self(), name.c_str());
  #elif defined(VCMI_HAIKU)
  	rename_thread(find_thread(NULL), name.c_str());
 +#elif defined(VCMI_AMIGA)
 +	pthread_setname_np(pthread_self(), name.c_str());
-+	// diagnostic: pcsamp2 records the running task, this maps it to the thread
-+	std::printf("Thread %s = task %p\n", name.c_str(), static_cast<void *>(FindTask(nullptr)));
-+	std::fflush(stdout);
  #elif defined(VCMI_UNIX)
  	prctl(PR_SET_NAME, name.c_str(), 0, 0, 0);
  #else
@@ -7769,6 +7770,12 @@ index d32e53b..237480c 100644
  }
 +
 +#ifdef VCMI_AMIGA
++bool vcmiStats()
++{
++	static const bool on = [](){ char value[8]; return GetVar(const_cast<STRPTR>("VCMI_STATS"), reinterpret_cast<STRPTR>(value), sizeof(value), 0) >= 0; }();
++	return on;
++}
++
 +static bool backgroundPriorityOff()
 +{
 +	// test switch: the file RAM:vcmi-samepri keeps AI threads at the GUI's priority
@@ -7804,15 +7811,17 @@ index d32e53b..237480c 100644
 +}
 +#endif
 diff --git a/lib/CThreadHelper.h b/lib/CThreadHelper.h
-index 2a38a4d..9e4e708 100644
+index 2a38a4d..3d39b73 100644
 --- a/lib/CThreadHelper.h
 +++ b/lib/CThreadHelper.h
-@@ -31,3 +31,19 @@ public:
+@@ -31,3 +31,21 @@ public:
  		setThreadName({});
  	}
  };
 +
 +#ifdef VCMI_AMIGA
++/// true when the DOS variable VCMI_STATS is set: frame, battle and network statistics in the log
++bool DLL_LINKAGE vcmiStats();
 +/// Lowers the calling thread one step below the GUI while it lives: an AI thinking at the GUI's
 +/// priority takes whole scheduler slices from animations (one CPU, round-robin)
 +class DLL_LINKAGE ScopedBackgroundPriority : boost::noncopyable
