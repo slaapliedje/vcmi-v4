@@ -39,3 +39,5 @@
 !/release/*.sh
 !/release/Install-VCMI
 !/release/defaults/
+!/README.md
+!/LICENSE
