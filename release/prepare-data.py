@@ -60,7 +60,7 @@ def main():
     print(f"Data: {copy_files(data, a.output / 'Data', {'.lod', '.snd'})} archives")
     maps = find_dir(a.homm3, "Maps")
     if maps:
-        print(f"Maps: {copy_files(maps, a.output / 'Maps', {'.h3m', '.h3c'})} maps and campaigns")
+        print(f"Maps: {copy_files(maps, a.output / 'Maps', {'.h3m', '.h3c', '.tut'})} maps, campaigns and the tutorial")
     else:
         print("Maps: none found (the game still offers random maps)")
 

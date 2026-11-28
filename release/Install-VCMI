@@ -123,7 +123,7 @@
     (help @copyfiles-help)
     (source (tackon #src "Maps"))
     (dest (tackon @default-dest "Maps"))
-    (pattern "#?.(h3m|h3c)")
+    (pattern "#?.(h3m|h3c|tut)")
     (files)
     (optional "force")
   )
@@ -171,8 +171,9 @@
           (makedir (tackon @default-dest "Mp3"))
         )
         (working "Converting the music. A window shows the progress; this takes about 30 minutes.")
-        (run (cat "\"" (tackon @default-dest "mp3toaiff") "\" \"" #mp3dir "\" \"" (tackon @default-dest "Mp3") "\""
-                  " >CON:0/20/640/200/VCMI music conversion/AUTO/CLOSE/WAIT"))
+        ; AmigaDOS takes a redirection only directly after the command name
+        (run (cat "\"" (tackon @default-dest "mp3toaiff") "\" >CON:0/20/640/200/VCMI music conversion/AUTO/CLOSE/WAIT"
+                  " \"" #mp3dir "\" \"" (tackon @default-dest "Mp3") "\""))
       )
     )
   )
