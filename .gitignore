@@ -30,3 +30,9 @@
 !/emu/job-*
 *.o
 *.a
+!/release/
+/release/*
+!/release/*.py
+!/release/*.c
+!/release/*.txt
+!/release/*.md
