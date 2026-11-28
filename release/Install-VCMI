@@ -171,8 +171,8 @@
           (makedir (tackon @default-dest "Mp3"))
         )
         (working "Converting the music. A window shows the progress; this takes about 30 minutes.")
-        ; AmigaDOS takes a redirection only directly after the command name
-        (run (cat "\"" (tackon @default-dest "mp3toaiff") "\" >CON:0/20/640/200/VCMI music conversion/AUTO/CLOSE/WAIT"
+        ; AmigaDOS takes a redirection only directly after the command name, up to the next space
+        (run (cat "\"" (tackon @default-dest "mp3toaiff") "\" >CON:0/20/640/200/VCMI_music_conversion/AUTO/CLOSE/WAIT"
                   " \"" #mp3dir "\" \"" (tackon @default-dest "Mp3") "\""))
       )
     )
