@@ -148,22 +148,32 @@ int main(void)
 
     UBYTE *S = (UBYTE *)(((ULONG)rawS + 63) & ~63UL), *T = (UBYTE *)(((ULONG)rawT + 63) & ~63UL);
     for (ULONG i = 0; i < big; i++) S[i] = (UBYTE)(i * 7 + 3);
-    for (int pass = 0; pass < 2; pass++) {
-        ULONG bytes = pass ? big - 64 : 32768;
-        int reps = pass ? 5 : 50;
+    static const ULONG sizes[] = { 1600, 16384, 65536, 262144, 1048576, 4194240 };
+    for (int p = 0; p < 6; p++) {
+        ULONG bytes = sizes[p];
+        int reps = bytes > 300000 ? 5 : 50;
         printf("copy %lu bytes, best of %d (interrupts off while timed):\n", (unsigned long)bytes, reps);
         timeCopy("move.l x4, aligned", cpyMoveL, S, T, bytes, reps);
-        timeCopy("move.l x4, src+1 dst+3", cpyMoveL, S + 1, T + 3, bytes, reps);
+        timeCopy("move.l x4, src+2 dst+0", cpyMoveL, S + 2, T, bytes, reps);
         timeCopy("68040 move16, aligned", cpyOld, S, T, bytes, reps);
-        timeCopy("68040 move16, src+1 dst+3", cpyOld, S + 1, T + 3, bytes, reps);
-        timeCopy("68040 move16, src+8 dst+0", cpyOld, S + 8, T, bytes, reps);
-        timeCopy("68040 move16, src+0 dst+2", cpyOld, S, T + 2, bytes, reps);
+        timeCopy("68040 move16, src+2 dst+0", cpyOld, S + 2, T, bytes, reps);
         if (haveNew) {
             timeCopy("new move16, aligned", cpyNew, S, T, bytes, reps);
-            timeCopy("new move16, src+1 dst+3", cpyNew, S + 1, T + 3, bytes, reps);
-            timeCopy("new move16, src+8 dst+0", cpyNew, S + 8, T, bytes, reps);
-            timeCopy("new move16, src+0 dst+2", cpyNew, S, T + 2, bytes, reps);
+            timeCopy("new move16, src+2 dst+0", cpyNew, S + 2, T, bytes, reps);
         }
+    }
+    /* a cold source: each copy reads 1600 bytes from a different place in 4 MB (like sprite and screen rows) */
+    printf("1600-byte copies from all over 4 MB (cold source), 2600 per run, best of 5:\n");
+    for (int v = 0; v < (haveNew ? 3 : 2); v++) {
+        void (*fn)(const UBYTE *, UBYTE *, ULONG) = v == 0 ? cpyMoveL : v == 1 ? cpyOld : cpyNew;
+        ULONG best = 0xFFFFFFFF;
+        for (int r = 0; r < 5; r++) {
+            Disable(); ULONG c0 = ccc();
+            for (ULONG o = 0; o + 1600 <= big - 64; o += 1600) fn(S + o, T + (o & 0xFFFF), 100);
+            ULONG c1 = ccc(); Enable();
+            if (c1 - c0 < best) best = c1 - c0;
+        }
+        printf("  %-34s %5lu MB/s\n", v == 0 ? "move.l x4" : v == 1 ? "68040 move16" : "new move16", (unsigned long)mbps((big - 64) / 1600 * 1600, best));
     }
     FreeVec(rawS); FreeVec(rawT); FreeVec(raw);
     return 0;

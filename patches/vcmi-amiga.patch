@@ -162,7 +162,7 @@ index f8e6069..8d6bc5b 100644
  		else
  		{
 diff --git a/client/GameEngine.cpp b/client/GameEngine.cpp
-index 210b7cd..b90044f 100644
+index 210b7cd..7df562f 100644
 --- a/client/GameEngine.cpp
 +++ b/client/GameEngine.cpp
 @@ -8,6 +8,7 @@
@@ -184,11 +184,12 @@ index 210b7cd..b90044f 100644
  #include "GameEngineUser.h"
  #include "battle/BattleInterface.h"
  
-@@ -113,8 +118,16 @@ void GameEngine::fakeMouseMove()
+@@ -113,8 +118,17 @@ void GameEngine::fakeMouseMove()
  	});
  }
  
 +#ifdef VCMI_AMIGA
++#include <vcmi_fastcopy.h>
 +static std::chrono::steady_clock::duration frameLockWait{}; ///< diagnostic: time updateFrame waited for interfaceMutex
 +static std::chrono::steady_clock::duration framePhase[4]{}; ///< diagnostic: onUpdate, handleEvents, redraw, screen texture
 +#endif
@@ -201,7 +202,7 @@ index 210b7cd..b90044f 100644
  	for (;;)
  	{
  		input().fetchEvents();
-@@ -135,20 +148,105 @@ void GameEngine::fakeMouseMove()
+@@ -135,20 +149,112 @@ void GameEngine::fakeMouseMove()
  		lastFrameRendered = now;
  		updateFrame();
  		screenHandlerInstance->presentScreenTexture();
@@ -254,8 +255,15 @@ index 210b7cd..b90044f 100644
 +			}
 +			if(done - window.start >= std::chrono::seconds(10))
 +			{
++				// VCMI_COPY=cycle: memcpy's method changes with every report, to compare them on the same scene
++				static int copyMode = 0;
 +				report("Frame stats", screenName, window);
 +				window = Stats{done};
++				if(__vcmi_copy_cycle())
++				{
++					logGlobal->info("Copy mode in these stats: %d", copyMode);
++					copyMode = __vcmi_copy_mode_set((copyMode + 1) % 3);
++				}
 +			}
 +			// An AI thinking below the GUI's priority only runs while the GUI waits. A frame that took
 +			// longer than the display's refresh did not wait at all: leave it a little time then
@@ -307,7 +315,7 @@ index 210b7cd..b90044f 100644
  
  	// before the redraw, so that a window that was only covered can reclaim its layer
  	screenHandlerInstance->clearReleasedLayers();
-@@ -157,8 +255,10 @@ void GameEngine::updateFrame()
+@@ -157,8 +263,10 @@ void GameEngine::updateFrame()
  
  	if (settings["video"]["performanceOverlay"]["show"].Bool())
  		drawPerformanceOverlay();
@@ -318,7 +326,7 @@ index 210b7cd..b90044f 100644
  
  	windows().onFrameRendered();
  	ENGINE->cursor().update();
-@@ -166,6 +266,9 @@ void GameEngine::updateFrame()
+@@ -166,6 +274,9 @@ void GameEngine::updateFrame()
  
  GameEngine::~GameEngine()
  {
@@ -2551,10 +2559,10 @@ index 7f250c4..bf2ddf7 100644
  				{
  					std::string colorText = match[1].str();
 diff --git a/clientapp/EntryPoint.cpp b/clientapp/EntryPoint.cpp
-index 649f416..0b7afe3 100644
+index 649f416..6064e19 100644
 --- a/clientapp/EntryPoint.cpp
 +++ b/clientapp/EntryPoint.cpp
-@@ -45,6 +45,72 @@
+@@ -45,6 +45,73 @@
  #include "../lib/VCMIDirs.h"
  
  #include <boost/program_options.hpp>
@@ -2571,6 +2579,7 @@ index 649f416..0b7afe3 100644
 +extern "C" void * __vcmi_crash_prev; // set once the catcher is on (off with VCMI_NOCRASHCATCH)
 +// present only in diagnostic builds linked with -Wl,--wrap=__cxa_throw (port/compat/src/throwcount.c)
 +extern "C" void __vcmi_throwcount_dump(void) __attribute__((weak));
++extern "C" void __vcmi_copy_mode_init(void) __attribute__((weak)); // libvcmicompat: VCMI_COPY picks memcpy's method
 +
 +/// AmigaOS can not end a process while any of its threads still runs, so test runs are ended
 +/// through the normal shutdown path: creating RAM:vcmiquit requests it
@@ -2627,7 +2636,7 @@ index 649f416..0b7afe3 100644
  #include <vstd/StringUtils.h>
  
  #ifdef VCMI_SDL3
-@@ -89,6 +155,7 @@ static void init(GameLibrary & library)
+@@ -89,6 +156,7 @@ static void init(GameLibrary & library)
  	{
  		CStopWatch tmh;
  		library.initializeLibrary();
@@ -2635,18 +2644,20 @@ index 649f416..0b7afe3 100644
  		logGlobal->info("Initializing VCMI_Lib: %d ms", tmh.getDiff());
  	}
  	catch (const DataLoadingException & e)
-@@ -149,6 +216,10 @@ int main(int argc, char * argv[])
+@@ -149,6 +217,12 @@ int main(int argc, char * argv[])
  	// entry point is provided by VCMI, so SDL has to be told that it already ran
  	SDL_SetMainReady();
  #endif
 +#ifdef VCMI_AMIGA
 +	if (__vcmi_crash_prev)
 +		SDL_OS3_ThreadStartHook = __vcmi_crash_install;
++	if (__vcmi_copy_mode_init)
++		__vcmi_copy_mode_init();
 +#endif
  
  #ifdef VCMI_ANDROID
  #ifdef VCMI_SDL3
-@@ -263,8 +334,10 @@ int main(int argc, char * argv[])
+@@ -263,8 +337,10 @@ int main(int argc, char * argv[])
  	auto library = std::make_unique<GameLibrary>();
  	try
  	{
@@ -2657,7 +2668,7 @@ index 649f416..0b7afe3 100644
  	}
  	catch (const DataLoadingException & e)
  	{
-@@ -337,9 +410,11 @@ int main(int argc, char * argv[])
+@@ -337,9 +413,11 @@ int main(int argc, char * argv[])
  				handleFatalError("Heroes III: Restoration of Erathia (including HD Edition) data files are not supported!", false);
  
  			ENGINE = std::make_unique<GameEngine>();
@@ -2669,7 +2680,7 @@ index 649f416..0b7afe3 100644
  
  		if (ENGINE)
  			ENGINE->setEngineUser(GAME.get());
-@@ -379,14 +454,18 @@ int main(int argc, char * argv[])
+@@ -379,14 +457,18 @@ int main(int argc, char * argv[])
  		{
  			pomtime.getDiff();
  			ENGINE->initAudio();
@@ -2688,7 +2699,7 @@ index 649f416..0b7afe3 100644
  		}
  
  		logGlobal->info("Initialization of VCMI (together): %d ms", total.getDiff());
-@@ -400,6 +479,7 @@ int main(int argc, char * argv[])
+@@ -400,6 +482,7 @@ int main(int argc, char * argv[])
  			session["testmap"].String() = vm["testmap"].as<std::string>();
  			session["onlyai"].Bool() = true;
  			GAME->server().debugStartTest(session["testmap"].String(), false);
@@ -2696,7 +2707,7 @@ index 649f416..0b7afe3 100644
  		}
  		else if(vm.count("testsave"))
  		{
-@@ -493,7 +573,13 @@ int main(int argc, char * argv[])
+@@ -493,7 +576,13 @@ int main(int argc, char * argv[])
  		};
  
  		auto onExit = vstd::makeScopeGuard(cleanupEngine);
@@ -2710,7 +2721,7 @@ index 649f416..0b7afe3 100644
  	}
  	catch (const GameShutdownException &)
  	{
-@@ -508,6 +594,10 @@ void handleFatalError(const std::string & message, bool terminate)
+@@ -508,6 +597,10 @@ void handleFatalError(const std::string & message, bool terminate)
  {
  	logGlobal->error("FATAL ERROR ENCOUNTERED, VCMI WILL NOW TERMINATE");
  	logGlobal->error("Reason: %s", message);
@@ -5626,18 +5637,23 @@ index f20bc73..1f87c42 100644
  	void savePalette();
  
 diff --git a/clientsdl2/render/SDL_Extensions.cpp b/clientsdl2/render/SDL_Extensions.cpp
-index 272a89c..da1afe2 100644
+index 272a89c..0564671 100644
 --- a/clientsdl2/render/SDL_Extensions.cpp
 +++ b/clientsdl2/render/SDL_Extensions.cpp
-@@ -11,6 +11,7 @@
+@@ -10,7 +10,12 @@
+ #include "StdInc.h"
  #include "SDL_Extensions.h"
  
++#ifdef VCMI_AMIGA
++#include <vcmi_fastcopy.h>
++#endif
++
  #include "SDL_PixelAccess.h"
 +#include "PaletteBlit.h"
  
  #include "GameEngine.h"
  #include "render/Graphics.h"
-@@ -248,16 +249,11 @@ uint32_t CSDL_Ext::getPixel(SDL_Surface *surface, const int & x, const int & y,
+@@ -248,16 +253,11 @@ uint32_t CSDL_Ext::getPixel(SDL_Surface *surface, const int & x, const int & y,
  	}
  }
  
@@ -5657,7 +5673,7 @@ index 272a89c..da1afe2 100644
  	if ( ! src || ! dst )
  	{
  		SDL_SetError("SDL_UpperBlit: passed a nullptr surface");
-@@ -270,138 +266,96 @@ int CSDL_Ext::blit8bppAlphaTo24bppT(const SDL_Surface * src, const Rect & srcRec
+@@ -270,138 +270,96 @@ int CSDL_Ext::blit8bppAlphaTo24bppT(const SDL_Surface * src, const Rect & srcRec
  		return -1;
  	}
  
@@ -5862,7 +5878,7 @@ index 272a89c..da1afe2 100644
  		}
  	}
  
-@@ -556,18 +510,24 @@ void CSDL_Ext::drawLineDashed(SDL_Surface * sur, const Point & from, const Point
+@@ -556,18 +514,24 @@ void CSDL_Ext::drawLineDashed(SDL_Surface * sur, const Point & from, const Point
  
  void CSDL_Ext::drawBorder(SDL_Surface * sur, int x, int y, int w, int h, const SDL_Color &color, int depth)
  {
@@ -5894,7 +5910,7 @@ index 272a89c..da1afe2 100644
  		}
  	}
  }
-@@ -594,6 +554,9 @@ void CSDL_Ext::putPixelWithoutRefresh(SDL_Surface *ekran, const int & x, const i
+@@ -594,6 +558,9 @@ void CSDL_Ext::putPixelWithoutRefresh(SDL_Surface *ekran, const int & x, const i
  	case 4:
  		ColorPutter<4>::PutColor(p, R, G, B);
  		Channels::px<4>::a.set(p, A); break;
@@ -5904,7 +5920,7 @@ index 272a89c..da1afe2 100644
  	}
  }
  
-@@ -611,6 +574,27 @@ void loopOverPixel(SDL_Surface * surf, const Rect & rect, Functor functor)
+@@ -611,6 +578,27 @@ void loopOverPixel(SDL_Surface * surf, const Rect & rect, Functor functor)
  {
  	uint8_t * pixels = static_cast<uint8_t*>(surf->pixels);
  
@@ -5932,7 +5948,7 @@ index 272a89c..da1afe2 100644
  	tbb::parallel_for(tbb::blocked_range<size_t>(rect.top(), rect.bottom()), [&](const tbb::blocked_range<size_t>& r)
  	{
  		for(int yp = r.begin(); yp != r.end(); ++yp)
-@@ -661,8 +645,71 @@ void CSDL_Ext::convertToH2Scheme(SDL_Surface * surf, const Rect & rect )
+@@ -661,8 +649,76 @@ void CSDL_Ext::convertToH2Scheme(SDL_Surface * surf, const Rect & rect )
  	});
  }
  
@@ -5981,6 +5997,11 @@ index 272a89c..da1afe2 100644
 +	}
 +	else
 +	{
++#ifdef VCMI_AMIGA
++		if(src != dst)
++			__vcmi_copy_rect(to, dst->pitch, from, src->pitch, static_cast<size_t>(w) * bpp, h);
++		else
++#endif
 +		for(int y = 0; y < h; ++y)
 +		{
 +			if(src == dst)
@@ -6004,7 +6025,7 @@ index 272a89c..da1afe2 100644
  	SDL_Rect srcRect = CSDL_Ext::toSDL(srcRectInput);
  	SDL_Rect dstRect = CSDL_Ext::toSDL(Rect(dstPoint, srcRectInput.dimensions()));
  
-@@ -697,6 +744,35 @@ void CSDL_Ext::fillRect( SDL_Surface *dst, const Rect & dstrect, const SDL_Color
+@@ -697,6 +753,35 @@ void CSDL_Ext::fillRect( SDL_Surface *dst, const Rect & dstrect, const SDL_Color
  void CSDL_Ext::fillRectBlended( SDL_Surface *dst, const Rect & dstrect, const SDL_Color & color)
  {
  	SDL_Rect newRect = CSDL_Ext::toSDL(dstrect);
@@ -6040,7 +6061,7 @@ index 272a89c..da1afe2 100644
  	uint32_t sdlColor = SDL_MapRGBA(dst->format, color.r, color.g, color.b, color.a);
  
  	SDL_Surface * tmp = SDL_CreateRGBSurface(0, newRect.w, newRect.h, dst->format->BitsPerPixel, dst->format->Rmask, dst->format->Gmask, dst->format->Bmask, dst->format->Amask);
-@@ -705,6 +781,44 @@ void CSDL_Ext::fillRectBlended( SDL_Surface *dst, const Rect & dstrect, const SD
+@@ -705,6 +790,44 @@ void CSDL_Ext::fillRectBlended( SDL_Surface *dst, const Rect & dstrect, const SD
  	SDL_FreeSurface(tmp);
  }
  
@@ -6113,10 +6134,10 @@ index daeafc9..b3013e5 100644
  	void drawLine(SDL_Surface * sur, const Point & from, const Point & dest, const SDL_Color & color1, const SDL_Color & color2, int width);
 diff --git a/clientsdl2/render/SagaDisplay.cpp b/clientsdl2/render/SagaDisplay.cpp
 new file mode 100644
-index 0000000..5ed04eb
+index 0000000..8daac85
 --- /dev/null
 +++ b/clientsdl2/render/SagaDisplay.cpp
-@@ -0,0 +1,306 @@
+@@ -0,0 +1,313 @@
 +/*
 + * SagaDisplay.cpp, part of VCMI engine
 + *
@@ -6187,6 +6208,7 @@ index 0000000..5ed04eb
 +int back = 0;
 +bool running = false;
 +uint32_t screenPointer = 0; ///< the screen's own bitmap, shown again at shutdown
++uint16_t displayMode = 0; ///< GFXMODE of the game's screen: written with every frame (see present)
 +const void * gameScreen = nullptr; ///< the Intuition screen that was in front at init
 +uint32_t framesAtPresent = 0; ///< vertical blanks counted when the last frame was shown
 +uint64_t waitMicros = 0;
@@ -6295,6 +6317,7 @@ index 0000000..5ed04eb
 +
 +	gameScreen = front;
 +	screenPointer = reg32(0xDFE1EC);
++	displayMode = static_cast<uint16_t>(code << 8 | 0x02);
 +
 +	// pacing by the display: counted vertical blanks, the task woken by a signal (no polling)
 +	vblankSignal = AllocSignal(-1);
@@ -6396,7 +6419,12 @@ index 0000000..5ed04eb
 +		return;
 +#ifdef SAGA_DISPLAY
 +	if(gameScreenInFront())
++	{
++		// The mode as well as the pointer: on core 12875 the display ran another mode under our screen,
++		// though the read-back copy at $DFE1F4 showed ours (core developer: set GFXMODE yourself)
++		reg16(0xDFF1F4) = displayMode;
 +		reg32(0xDFF1EC) = reinterpret_cast<uint32_t>(buffers[back].pixels);
++	}
 +	framesAtPresent = vblank.frames;
 +#endif
 +	back = (back + 1) % bufferCount;
@@ -7075,10 +7103,10 @@ index 2fef928..17211fc 100644
  	SDL_Window * createWindow();
 diff --git a/clientsdl2/render/Sprite565.cpp b/clientsdl2/render/Sprite565.cpp
 new file mode 100644
-index 0000000..b76aff1
+index 0000000..6535d5d
 --- /dev/null
 +++ b/clientsdl2/render/Sprite565.cpp
-@@ -0,0 +1,482 @@
+@@ -0,0 +1,488 @@
 +/*
 + * Sprite565.cpp, part of VCMI engine
 + *
@@ -7175,12 +7203,14 @@ index 0000000..b76aff1
 +	__asm__ volatile(
 +		"movel %0,%%a0\n\t"
 +		"movel %1,%%a1\n\t"
-+		"movel %2,%%d1\n"
++		"movel %2,%%d1\n\t"
++		"bras 2f\n"
 +		"1:\n\t"
 +		".short 0xFE18,0x0801\n\t" // load    (a0)+,e0
-+		".short 0xFE19,0x8226\n\t" // storem3 e0,#2,(a1)+   words other than $F81F
-+		"subql #1,%%d1\n\t"
-+		"bnes 1b\n\t"
++		".short 0xFE19,0x8226\n"   // storem3 e0,#2,(a1)+   words other than $F81F
++		"2:\n\t"
++		".short 0x51c9\n\t"        // dbra.l  d1,1b (ApolloKnowledgeBase close-loops-with-dbra.md)
++		".short (1b - .) + 1\n\t"
 +		"movel %%a0,%0\n\t"
 +		"movel %%a1,%1"
 +		: "+r"(src), "+r"(dst)
@@ -7196,14 +7226,16 @@ index 0000000..b76aff1
 +		"movel %2,%%d1\n\t"
 +		"movel %3,%%a3\n\t"
 +		".short 0xFE1B,0x0E01\n\t" // load   (a3)+,e6
-+		".short 0xFE13,0x0D01\n"   // load   (a3),e5
++		".short 0xFE13,0x0D01\n\t" // load   (a3),e5
++		"bras 2f\n"
 +		"1:\n\t"
 +		"moveb %%a2@+,%%d0\n\t"
 +		".short 0xFE11,0xEB08\n\t" // pand   (a1),e6,e3
 +		".short 0xFE0D,0xBB39\n\t" // lsrq   e5,e3,e3
-+		".short 0xFE19,0xB005\n\t" // storem e3,d0,(a1)+
-+		"subql #1,%%d1\n\t"
-+		"bnes 1b\n\t"
++		".short 0xFE19,0xB005\n"   // storem e3,d0,(a1)+
++		"2:\n\t"
++		".short 0x51c9\n\t"        // dbra.l  d1,1b
++		".short (1b - .) + 1\n\t"
 +		"movel %%a2,%0\n\t"
 +		"movel %%a1,%1"
 +		: "+r"(mask), "+r"(dst)
@@ -7221,7 +7253,8 @@ index 0000000..b76aff1
 +		".short 0xFE1B,0x0E01\n\t" // load   (a3)+,e6
 +		".short 0xFE1B,0x0D01\n\t" // load   (a3)+,e5
 +		".short 0xFE1B,0x0F01\n\t" // load   (a3)+,e7
-+		".short 0xFE13,0x0A01\n"   // load   (a3),e2
++		".short 0xFE13,0x0A01\n\t" // load   (a3),e2
++		"bras 2f\n"
 +		"1:\n\t"
 +		"moveb %%a2@+,%%d0\n\t"
 +		".short 0xFE11,0xEB08\n\t" // pand   (a1),e6,e3
@@ -7229,9 +7262,10 @@ index 0000000..b76aff1
 +		".short 0xFE11,0xFC08\n\t" // pand   (a1),e7,e4
 +		".short 0xFE0A,0xCC39\n\t" // lsrq   e2,e4,e4     d/4
 +		".short 0xFE0C,0xBB11\n\t" // paddw  e4,e3,e3     d*3/4
-+		".short 0xFE19,0xB005\n\t" // storem e3,d0,(a1)+
-+		"subql #1,%%d1\n\t"
-+		"bnes 1b\n\t"
++		".short 0xFE19,0xB005\n"   // storem e3,d0,(a1)+
++		"2:\n\t"
++		".short 0x51c9\n\t"        // dbra.l  d1,1b
++		".short (1b - .) + 1\n\t"
 +		"movel %%a2,%0\n\t"
 +		"movel %%a1,%1"
 +		: "+r"(mask), "+r"(dst)

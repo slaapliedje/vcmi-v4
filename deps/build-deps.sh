@@ -125,7 +125,7 @@ build_compat() { # port/compat: libc gaps (libvcmicompat.a) and header fixes
 	# throwcount.c sits between a throw and its catch: it needs unwind tables (-fexceptions)
 	for f in "$PORT"/compat/src/*.c; do x=; [ "$(basename "$f")" = throwcount.c ] && x=-fexceptions; $CC $CFLAGS $x -c "$f" -o "$b/$(basename "${f%.c}").o"; done
 	$AR rcs "$SYSROOT/lib/libvcmicompat.a" "$b"/*.o
-	cp "$PORT"/compat/include/pthread.h "$PORT"/compat/include/amiga_ilp32_types.h "$SYSROOT/include/"
+	cp "$PORT"/compat/include/pthread.h "$PORT"/compat/include/amiga_ilp32_types.h "$PORT"/compat/include/vcmi_fastcopy.h "$SYSROOT/include/"
 	cp -r "$PORT"/compat/amiga-sdk/include/. "$SYSROOT/include/"   # CyberGraphX, SDI, AHI headers
 	done_ compat
 }
