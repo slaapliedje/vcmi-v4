@@ -64,9 +64,19 @@ Known limits
 Source code
 -----------
 VCMI is free software under the GNU General Public License, version 2 or later (see
-licenses/VCMI-license.txt). The source of this port is in VCMI-V4-src (a separate archive): the
-patch against VCMI upstream commit bb42a42, the compatibility layer, the build scripts of all
-libraries with their patches, and the tools. Licences of the libraries are in licenses/.
+licenses/VCMI-license.txt). The source of this port, and this release, are at
+
+    %SOURCEURL%
+
+That is the patch against VCMI upstream commit bb42a42, the compatibility layer, the build
+scripts of all libraries with their patches, and the tools. Licences of the libraries are in
+licenses/.
+
+
+Thanks
+------
+Special thanks to BigGun and the Apollo Team, for the Vampire and for their help with this port:
+the SAGA display, MOVE16 and the 68080 way of writing copy loops.
 
 VCMI is made by the VCMI team (https://github.com/vcmi/vcmi). Heroes of Might and Magic is a
 trademark of its owners; this project is not affiliated with them.

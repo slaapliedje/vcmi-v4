@@ -4,7 +4,8 @@
 # The LHA archive itself is packed on the Amiga (LhA keeps Amiga protection bits and comments):
 #   LhA -r a VCMI-V4.lha VCMI-V4 VCMI-V4.info
 set -eu
-VERSION=${1:?usage: make-release.sh VERSION}
+VERSION=${1:?usage: make-release.sh VERSION [SOURCE_URL]}
+SOURCEURL=${2:-"(the GitHub address of the port, to be filled in)"}
 PORT=$(cd "$(dirname "$0")/.." && pwd)
 VCMI=$PORT/../vcmi
 OUT=$PORT/release/out
@@ -30,7 +31,7 @@ cp -r "$VCMI/Mods/vcmi" "$R/VCMI/Mods/vcmi"
 cp -r "$VCMI/scripts" "$R/VCMI/scripts"
 
 # texts
-sed "s/%VERSION%/$VERSION/" "$PORT/release/ReadMe.txt" > "$R/ReadMe.txt"
+sed -e "s/%VERSION%/$VERSION/" -e "s|%SOURCEURL%|$SOURCEURL|" "$PORT/release/ReadMe.txt" > "$R/ReadMe.txt"
 cp "$R/ReadMe.txt" "$R/VCMI/ReadMe.txt"
 sed "s/%VERSION%/$VERSION/" "$PORT/release/Install-VCMI" > "$R/Install-VCMI"
 cp "$PORT/release/defaults/settings.json" "$R/Defaults/settings.json"
@@ -65,7 +66,7 @@ $MKICON project "$ICON" "$R/Install-VCMI.info" --tool C:Installer --tt APPNAME=V
 $MKICON project "$ICON" "$R/ReadMe.txt.info" --tool SYS:Utilities/MultiView > /dev/null
 cp "$R/ReadMe.txt.info" "$R/VCMI/ReadMe.txt.info"
 
-# source: the port repository as committed (it holds the VCMI patch)
+# source: the port repository as committed (it holds the VCMI patch); published with the binary
 git -C "$PORT" archive --format=tar --prefix=VCMI-V4-src/ HEAD | gzip -9 > "$OUT/VCMI-V4-src.tar.gz"
 
 du -sh "$R" "$OUT/VCMI-V4-src.tar.gz"
