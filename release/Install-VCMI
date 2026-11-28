@@ -49,6 +49,13 @@
   (infos)
   (optional "force")
 )
+; copyfiles makes one missing drawer level only: user and user/config first
+(if (not (exists (tackon @default-dest "user")))
+  (makedir (tackon @default-dest "user"))
+)
+(if (not (exists (tackon @default-dest "user/config")))
+  (makedir (tackon @default-dest "user/config"))
+)
 (if (not (exists (tackon @default-dest "user/config/settings.json")))
   (copyfiles
     (prompt "Copying the default settings.")
