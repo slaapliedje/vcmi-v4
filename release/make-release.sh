@@ -49,7 +49,7 @@ for f in "$D"/SDL_ttf/external/freetype/LICENSE.TXT "$D"/SDL_ttf/external/freety
 	[ -f "$f" ] && cp "$f" "$L/freetype-$(basename "$f")"
 done
 cp "$D/boost_1_86_0/LICENSE_1_0.txt" "$L/Boost.txt"
-sed -n '/Copyright (C) 1994-/,/SOFTWARE\./p' "$D/lua-5.4.7/src/lua.h" > "$L/Lua.txt"
+sed -n '/^\* Copyright (C) 1994-/,/SOFTWARE\./p' "$D/lua-5.4.7/src/lua.h" > "$L/Lua.txt"
 cp "$D/libiconv-1.17/COPYING.LIB" "$L/libiconv-LGPL.txt"
 cp "$D/zlib-1.3.1/LICENSE" "$L/zlib.txt"
 cp "$D/libsquish-1.15/LICENSE.txt" "$L/libsquish.txt"
