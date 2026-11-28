@@ -1,0 +1,4 @@
+cybergraphx/, proto|inline|clib/cybergraphics*: CyberGraphX 41.18 SDK headers (phase5), copied from the CyberGraphX SDK
+SDI_*.h: SDI compiler-portability headers, same source
+devices/ahi.h: AHI 6.1, from github.com/aros-development-team/AROS workbench/devs/AHI/Include/C/devices/ahi.h
+devices/ahi.h: added an IPTR typedef for non-AROS builds

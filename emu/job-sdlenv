@@ -1,0 +1,6 @@
+AUTO:C/sdlenv
+SetEnv SDL_AUDIODRIVER none
+AUTO:C/sdlenv
+SetEnv SDL_AUDIODRIVER dummy
+AUTO:C/sdlenv
+UnSetEnv SDL_AUDIODRIVER

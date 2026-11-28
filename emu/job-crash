@@ -1,0 +1,8 @@
+CD OUT:
+SetEnv VCMI_CRASHFILE OUT:crash-ill.txt
+Run >OUT:ill.out AUTO:C/crashtest ill
+Wait 5
+SetEnv VCMI_CRASHFILE OUT:crash-thread.txt
+Run >OUT:thread.out AUTO:C/crashtest thread
+Wait 5
+AUTO:C/tasks >OUT:tasks-crash.txt

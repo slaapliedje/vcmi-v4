@@ -1,0 +1,5 @@
+get_filename_component(PORT_DIR "${AMIGA_PORT_TARGETS}/../.." ABSOLUTE)
+add_executable(vcmiloadtest "${PORT_DIR}/harness/vcmiloadtest.cpp")
+target_include_directories(vcmiloadtest PRIVATE "${PORT_DIR}/harness")
+target_link_libraries(vcmiloadtest PRIVATE vcmi)
+set_target_properties(vcmiloadtest PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")

@@ -1,0 +1,2 @@
+Copy OUT:blittest RAM:
+RAM:blittest >OUT:blittest.txt

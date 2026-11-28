@@ -1,0 +1,1081 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ee0d8dc8..db52436b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2588,7 +2588,7 @@ elseif(HAIKU)
+ 
+ elseif(AMIGA)
+   if(AMIGAOS3)
+-    target_compile_definitions(sdl-build-options INTERFACE __AMIGAOS3__ SDL_OS3_DEBUG)
++    target_compile_definitions(sdl-build-options INTERFACE __AMIGAOS3__) # SDL_OS3_DEBUG: Forbid + file I/O per log line, from the audio thread
+     if(WARPUP)
+       target_compile_definitions(sdl-build-options INTERFACE WARPUP)
+     endif()
+diff --git a/src/atomic/SDL_atomic.c b/src/atomic/SDL_atomic.c
+index 06759c83..df59d714 100644
+--- a/src/atomic/SDL_atomic.c
++++ b/src/atomic/SDL_atomic.c
+@@ -106,7 +106,15 @@ extern __inline int _SDL_xadd_watcom(volatile int *a, int v);
+ #define EMULATE_CAS
+ #endif
+ 
+-#ifdef EMULATE_CAS
++#if defined(EMULATE_CAS) && defined(__AMIGAOS3__)
++/* AmigaOS 3 runs on one CPU: Forbid() makes the read-modify-write atomic for every task, with
++   no lock to contend for. The spinlocks below livelocked on priority inversion: a high-priority
++   thread (SDL's audio thread runs at 10) spinning on SDL_Delay(0) never lets the low-priority
++   holder run, and Delay(0) doesn't yield downwards, so the whole machine starved, network too. */
++#include <proto/exec.h>
++static SDL_INLINE void enterLock(void *a) { (void)a; Forbid(); }
++static SDL_INLINE void leaveLock(void *a) { (void)a; Permit(); }
++#elif defined(EMULATE_CAS)
+ static SDL_SpinLock locks[32];
+ 
+ static SDL_INLINE void enterLock(void *a)
+diff --git a/src/atomic/SDL_spinlock.c b/src/atomic/SDL_spinlock.c
+index e53d1afa..4bcd3b9f 100644
+--- a/src/atomic/SDL_spinlock.c
++++ b/src/atomic/SDL_spinlock.c
+@@ -204,8 +204,14 @@ void SDL_AtomicLock(SDL_SpinLock *lock)
+             iterations++;
+             SDL_CPUPauseInstruction();
+         } else {
++#ifdef __AMIGAOS3__
++            /* Delay(0) never lets a lower-priority holder run, so a high-priority waiter would spin
++               forever (priority inversion). Sleep a tick instead. */
++            SDL_Delay(1);
++#else
+             /* !!! FIXME: this doesn't definitely give up the current timeslice, it does different things on various platforms. */
+             SDL_Delay(0);
++#endif
+         }
+     }
+ }
+diff --git a/src/audio/SDL_audio.c b/src/audio/SDL_audio.c
+index 44d889d5..f173ad48 100644
+--- a/src/audio/SDL_audio.c
++++ b/src/audio/SDL_audio.c
+@@ -132,12 +132,12 @@ static const AudioBootStrap *const bootstrap[] = {
+ #ifdef SDL_AUDIO_DRIVER_OS2
+     &OS2AUDIO_bootstrap,
+ #endif
++#ifdef SDL_AUDIO_DRIVER_AHI
++    &OS3AHI_bootstrap, /* before Paula: AHI is the system's choice, 16-bit, any rate, any card */
++#endif
+ #ifdef SDL_AUDIO_DRIVER_PAULA
+     &OS3PAULA_bootstrap,
+ #endif
+-#ifdef SDL_AUDIO_DRIVER_AHI
+-    &OS3AHI_bootstrap,
+-#endif
+ #ifdef SDL_AUDIO_DRIVER_DISK
+     &DISKAUDIO_bootstrap,
+ #endif
+diff --git a/src/audio/amigaos3/SDL_os3paula.c b/src/audio/amigaos3/SDL_os3paula.c
+index a5d2a9cb..8c3bb435 100644
+--- a/src/audio/amigaos3/SDL_os3paula.c
++++ b/src/audio/amigaos3/SDL_os3paula.c
+@@ -34,6 +34,7 @@
+ #pragma pack(push,2)
+ #endif
+ #include <proto/exec.h>
++#include <clib/alib_protos.h> /* BeginIO() */
+ #include <proto/dos.h>
+ #include <proto/graphics.h>
+ #include <graphics/gfxbase.h>
+@@ -272,7 +273,10 @@ static void OS3PAULA_PlayDevice(_THIS)
+        MsgPort signal bits will belong to THIS task. */
+     if (!data->dev_open) {
+         if (OS3PAULA_LazyOpen(data) < 0) {
+-            DLOG("PlayDevice: LazyOpen FAILED, returning");
++            DLOG("PlayDevice: LazyOpen FAILED, giving up on the device");
++            /* Retrying on every pass spun the audio thread (priority 10) without ever waiting,
++               leaking a MsgPort and a signal bit each time, and starved the machine. */
++            SDL_OpenedAudioDeviceDisconnected(_this);
+             return;
+         }
+     }
+diff --git a/src/stdlib/SDL_getenv.c b/src/stdlib/SDL_getenv.c
+index 5fbd4a09..e9dd3ef2 100644
+--- a/src/stdlib/SDL_getenv.c
++++ b/src/stdlib/SDL_getenv.c
+@@ -25,6 +25,10 @@
+ 
+ #include "../SDL_internal.h"
+ 
++#ifdef __AMIGAOS3__
++#include <proto/dos.h>
++#endif
++
+ #if defined(__WIN32__) || defined(__WINGDK__)
+ #include "../core/windows/SDL_windows.h"
+ #endif
+@@ -180,7 +184,44 @@ char *SDL_getenv(const char *name)
+         return NULL;
+     }
+ 
++#ifdef __AMIGAOS3__
++    {
++        /* newlib's getenv doesn't see AmigaDOS variables (SetEnv / Set): ask dos.library too.
++           Each name keeps its own copy, since callers hold on to the pointer. */
++        static struct { char *name, *value; } cache[32];
++        char buf[256];
++        char *v = getenv(name);
++        int i;
++        if (v) {
++            return v;
++        }
++        if (GetVar((CONST_STRPTR)name, (STRPTR)buf, sizeof(buf), 0) < 0) {
++            return NULL;
++        }
++        for (i = 0; i < 32 && cache[i].name; i++) {
++            if (SDL_strcmp(cache[i].name, name) == 0) {
++                if (SDL_strcmp(cache[i].value, buf) != 0) {
++                    char *nv = SDL_strdup(buf);
++                    if (nv) {
++                        cache[i].value = nv; /* the old copy may still be in use: keep it */
++                    }
++                }
++                return cache[i].value;
++            }
++        }
++        if (i == 32) {
++            return NULL;
++        }
++        cache[i].value = SDL_strdup(buf);
++        if (!cache[i].value) {
++            return NULL;
++        }
++        cache[i].name = SDL_strdup(name);
++        return cache[i].value;
++    }
++#else
+     return getenv(name);
++#endif
+ }
+ #elif defined(__WIN32__) || defined(__WINGDK__)
+ char *SDL_getenv(const char *name)
+diff --git a/src/thread/amigaos3/SDL_syscond.c b/src/thread/amigaos3/SDL_syscond.c
+index 4b46fa1f..ec662d25 100644
+--- a/src/thread/amigaos3/SDL_syscond.c
++++ b/src/thread/amigaos3/SDL_syscond.c
+@@ -13,6 +13,7 @@
+ 
+ #include "SDL_mutex.h"
+ #include "SDL_thread.h"
++#include "SDL_timer.h"
+ 
+ #ifdef WARPUP
+ #pragma pack(push,2)
+@@ -135,10 +136,14 @@ int SDL_CondWaitTimeout(SDL_cond *cond, SDL_mutex *mutex, Uint32 ms)
+     if (ms == SDL_MUTEX_MAXWAIT) {
+         received = Wait(wait_mask);
+     } else {
+-        /* For timeout, we'd need timer.device.
+-           Phase 0: just wait without timeout (treat as infinite). */
+-        received = Wait(wait_mask);
+-        /* TODO Phase 4: implement timed wait via timer.device */
++        /* Timed wait: poll our signal, sleeping a tick (Delay(1), 20 ms) between looks. The
++           old code waited forever here, so a lost wake-up hung a caller that expected a timeout. */
++        Uint32 start = SDL_GetTicks();
++        received = SetSignal(0, wait_mask) & wait_mask; /* read and clear */
++        while (!received && (SDL_GetTicks() - start) < ms) {
++            SDL_Delay(1);
++            received = SetSignal(0, wait_mask) & wait_mask;
++        }
+     }
+ 
+     /* Re-acquire the mutex (standard condvar protocol) */
+@@ -165,6 +170,7 @@ int SDL_CondWaitTimeout(SDL_cond *cond, SDL_mutex *mutex, Uint32 ms)
+         retval = SDL_MUTEX_TIMEDOUT;
+     }
+ 
++    SetSignal(0, wait_mask); /* a late wake-up must not leave the bit set for its next owner */
+     FreeSignal(sig);
+     return retval;
+ }
+diff --git a/src/thread/amigaos3/SDL_syssem.c b/src/thread/amigaos3/SDL_syssem.c
+index 0bd19c6b..b7563344 100644
+--- a/src/thread/amigaos3/SDL_syssem.c
++++ b/src/thread/amigaos3/SDL_syssem.c
+@@ -12,6 +12,7 @@
+ #if SDL_THREAD_AMIGAOS3
+ 
+ #include "SDL_mutex.h"
++#include "SDL_timer.h"
+ 
+ #ifdef WARPUP
+ #pragma pack(push,2)
+diff --git a/src/thread/amigaos3/SDL_systhread.c b/src/thread/amigaos3/SDL_systhread.c
+index 2ad3dae3..b11bf405 100644
+--- a/src/thread/amigaos3/SDL_systhread.c
++++ b/src/thread/amigaos3/SDL_systhread.c
+@@ -3,13 +3,16 @@
+ 
+   Thread creation via CreateNewProc(), synchronization via signals.
+ 
+-  WaitThread design (based on ADCD III-17 SIGF_SINGLE pattern and
+-  SDL2 OS4 port's signal-based approach):
+-
+-  - Parent allocates a signal bit and stores it + its task pointer
+-    in the SDL_Thread struct (accessible to child via tc_UserData).
+-  - Child calls SDL_RunThread(), then signals the parent before exiting.
+-  - Parent Wait()s on that signal bit -- no polling, no reading freed memory.
++  WaitThread design: signal bits belong to a task, and SDL_WaitThread may be called from any
++  task, not only the one that created the thread (VCMI exits on its network thread and joins
++  the audio thread the main thread made). So the WAITING task allocates the bit when it waits:
++
++  - Shared OS3_ThreadData: done / detached flags, waiter task + mask, all changed under Forbid.
++  - Child: after SDL_RunThread, Forbid(); if detached it frees the data itself, otherwise it sets
++    done and signals the waiter if there is one, and stays in Forbid until DOS removes it.
++  - Waiter: Forbid(); unless done, registers itself and Wait()s (Wait breaks the Forbid while
++    it sleeps and restores it after).
++  - Detach: Forbid(); frees the data if the child is done, else marks it detached.
+ */
+ 
+ #include "../../SDL_internal.h"
+@@ -35,21 +38,32 @@
+ #include "../../audio/amigaos3/SDL_os3debug.h"
+ 
+ /* Per-thread context stored in SDL_Thread->handle area.
+- * The child reads parent_task and parent_signal to notify on exit. */
++ * Shared by the child (via thread->handle) and whichever task joins or detaches it. */
+ typedef struct {
+-    struct Task *parent_task;   /* task to signal on thread exit */
+-    ULONG parent_sigmask;       /* signal mask (1 << allocated bit) */
+-    BYTE parent_sigbit;         /* the allocated signal bit */
++    struct Task * volatile waiter;      /* task in SDL_SYS_WaitThread, or NULL */
++    volatile ULONG waitmask;          /* signal mask allocated by the waiter */
++    volatile int done;                /* child has finished SDL_RunThread */
++    volatile int detached;            /* nobody will wait: the child frees this */
+ } OS3_ThreadData;
+ 
+ /* Entry point wrapper for new processes.
+    CreateNewProc NP_Entry calls this. We retrieve the SDL_Thread*
+    from the parent-stored tc_UserData, then call the user function,
+    then signal the parent before exiting. */
++/* Called first in every new SDL thread when set: lets the program install a per-task trap handler
++   (tc_TrapCode is per task, and a new process gets the system default). */
++void (*SDL_OS3_ThreadStartHook)(void) = NULL;
++
+ static void OS3_ThreadEntry(void)
+ {
+     struct Task *me = FindTask(NULL);
+     SDL_Thread *thread = (SDL_Thread *)me->tc_UserData;
++    /* read now: SDL_RunThread frees a detached thread's SDL_Thread before it returns */
++    OS3_ThreadData *td = thread ? (OS3_ThreadData *)thread->handle : NULL;
++
++    if (SDL_OS3_ThreadStartHook) {
++        SDL_OS3_ThreadStartHook();
++    }
+ 
+     DLOG("ThreadEntry: task=%p thread=%p name=%s",
+          (void *)me, (void *)thread,
+@@ -59,28 +73,20 @@ static void OS3_ThreadEntry(void)
+         SDL_RunThread(thread);
+     }
+ 
+-    /* Signal the parent that we are done. The parent may be in
+-     * SDL_SYS_WaitThread() doing Wait(). This must happen BEFORE
+-     * the process exits, while parent_task is still valid.
+-     *
+-     * We Forbid() before signaling so that after Signal() wakes the
+-     * parent, the parent cannot actually run until WE return from
+-     * OS3_ThreadEntry() and DOS begins process cleanup. This prevents
+-     * a race where the parent exits (freeing memory) while our process
+-     * cleanup code is still accessing that memory.
+-     *
+-     * The Forbid() is implicitly broken by the process exit path in
+-     * DOS, which calls RemTask() -> Switch(). This is safe per ADCD:
+-     * "Forbid/Permit nest, and RemTask handles the unnesting." */
+-    if (thread && thread->handle) {
+-        OS3_ThreadData *td = (OS3_ThreadData *)thread->handle;
+-        DLOG("ThreadEntry: Forbid + signal parent=%p mask=0x%lx",
+-             (void *)td->parent_task, td->parent_sigmask);
++    /* Tell the waiter, if any, while in Forbid(): the waiter cannot run (and free td or the
++     * memory our process still uses) until DOS removes this process, which breaks the Forbid. */
++    if (td) {
+         Forbid();
+-        Signal(td->parent_task, td->parent_sigmask);
+-        /* Do NOT Permit() -- let DOS process exit break the Forbid.
+-         * This ensures no other task runs between our Signal and our
+-         * process teardown completing. */
++        if (td->detached) {
++            Permit();
++            SDL_free(td);
++            return;
++        }
++        td->done = 1;
++        if (td->waiter) {
++            Signal(td->waiter, td->waitmask);
++        }
++        /* no Permit(): the process exit path breaks the Forbid */
+     }
+ }
+ 
+@@ -89,23 +95,11 @@ int SDL_SYS_CreateThread(SDL_Thread *thread)
+     struct Process *proc;
+     OS3_ThreadData *td;
+     char name[64];
+-    BYTE sigbit;
+ 
+-    /* Allocate a signal bit in the PARENT task for the child to signal us.
+-     * Per ADCD ch.22: signals are task-relative, allocated in calling task. */
+-    sigbit = AllocSignal(-1);
+-    if (sigbit == -1) {
+-        return SDL_SetError("No signal bits available for thread sync");
+-    }
+-
+-    td = (OS3_ThreadData *)SDL_malloc(sizeof(*td));
++    td = (OS3_ThreadData *)SDL_calloc(1, sizeof(*td));
+     if (!td) {
+-        FreeSignal(sigbit);
+         return SDL_OutOfMemory();
+     }
+-    td->parent_task = FindTask(NULL);
+-    td->parent_sigbit = sigbit;
+-    td->parent_sigmask = 1UL << sigbit;
+ 
+     /* Store in thread->handle so both parent and child can access it */
+     thread->handle = (SYS_ThreadHandle)td;
+@@ -133,7 +127,6 @@ int SDL_SYS_CreateThread(SDL_Thread *thread)
+ 
+     if (proc == NULL) {
+         Permit();
+-        FreeSignal(sigbit);
+         SDL_free(td);
+         thread->handle = NULL;
+         return SDL_SetError("CreateNewProc failed");
+@@ -143,8 +136,7 @@ int SDL_SYS_CreateThread(SDL_Thread *thread)
+        so OS3_ThreadEntry can retrieve it. */
+     proc->pr_Task.tc_UserData = (APTR)thread;
+ 
+-    DLOG("CreateThread: proc=%p name=%s sigbit=%d parent=%p",
+-         (void *)proc, name, (int)sigbit, (void *)td->parent_task);
++    DLOG("CreateThread: proc=%p name=%s", (void *)proc, name);
+ 
+     Permit(); /* now the child can run and find tc_UserData set */
+ 
+@@ -188,36 +180,41 @@ int SDL_SYS_SetThreadPriority(SDL_ThreadPriority priority)
+ void SDL_SYS_WaitThread(SDL_Thread *thread)
+ {
+     OS3_ThreadData *td = (OS3_ThreadData *)thread->handle;
++    BYTE sigbit;
+ 
+     if (td == NULL) {
+         return;
+     }
+ 
+-    DLOG("WaitThread: waiting on mask=0x%lx for thread=%p name=%s",
+-         td->parent_sigmask, (void *)thread,
+-         thread->name ? thread->name : "(null)");
++    DLOG("WaitThread: thread=%p name=%s", (void *)thread, thread->name ? thread->name : "(null)");
+ 
+-    /* Wait for the child to signal us before it exits.
+-     * Per ADCD III-17: Wait() on the signal the child will send.
+-     * No polling, no reading freed task memory. */
+-    Wait(td->parent_sigmask);
+-
+-    DLOG("WaitThread: signal received, child signaled exit");
++    /* the bit must be the calling task's own: any task may join any thread */
++    sigbit = AllocSignal(-1);
++    Forbid();
++    if (!td->done) {
++        if (sigbit != -1) {
++            td->waitmask = 1UL << sigbit;
++            td->waiter = FindTask(NULL);
++            SetSignal(0, td->waitmask);
++            while (!td->done) {
++                Wait(td->waitmask); /* breaks the Forbid while asleep */
++            }
++        } else {
++            while (!td->done) {
++                Delay(1); /* no free bit: poll; Delay breaks the Forbid too */
++            }
++        }
++    }
++    Permit();
++    if (sigbit != -1) {
++        FreeSignal(sigbit);
++    }
+ 
+-    /* The child called Forbid() before Signal(), so by the time we
+-     * wake up from Wait(), the child has already returned from
+-     * OS3_ThreadEntry() and DOS process cleanup is complete (the
+-     * Forbid is broken by the process exit path in RemTask/Switch).
+-     *
+-     * A small delay ensures the scheduler has fully processed the
+-     * child's removal. Delay(1) = one tick (~20ms). */
++    /* The child signalled from inside Forbid() and is removed by now; one tick more lets DOS
++     * finish its process cleanup before the caller frees anything the child might touch. */
+     Delay(1);
+ 
+-    DLOG("WaitThread: cleanup delay done, freeing sigbit=%d",
+-         (int)td->parent_sigbit);
+-
+-    /* Now safe to free the signal bit and the thread data. */
+-    FreeSignal(td->parent_sigbit);
++    DLOG("WaitThread: child done");
+     SDL_free(td);
+     thread->handle = NULL;
+ }
+@@ -225,13 +222,20 @@ void SDL_SYS_WaitThread(SDL_Thread *thread)
+ void SDL_SYS_DetachThread(SDL_Thread *thread)
+ {
+     OS3_ThreadData *td = (OS3_ThreadData *)thread->handle;
++    int done = 0;
+ 
+-    /* Detached threads run independently. Free the signal bit
+-     * since nobody will Wait on it. The child will Signal() into
+-     * the void (harmless -- the bit is freed, signal is ignored). */
++    /* if the child is still running it frees td itself when it ends */
+     if (td != NULL) {
+-        FreeSignal(td->parent_sigbit);
+-        SDL_free(td);
++        Forbid();
++        if (td->done) {
++            done = 1;
++        } else {
++            td->detached = 1;
++        }
++        Permit();
++        if (done) {
++            SDL_free(td);
++        }
+     }
+     thread->handle = NULL;
+ }
+diff --git a/src/video/SDL_pixels.c b/src/video/SDL_pixels.c
+index ad2b97b3..8afb0218 100644
+--- a/src/video/SDL_pixels.c
++++ b/src/video/SDL_pixels.c
+@@ -977,6 +977,14 @@ static Uint8 *Map1toN(SDL_PixelFormat *src, Uint8 Rmod, Uint8 Gmod, Uint8 Bmod,
+     }
+ 
+     /* We memory copy to the pixel map so the endianness is preserved */
++    if (Rmod == 255 && Gmod == 255 && Bmod == 255 && Amod == 255) {
++        /* no modulation: x * 255 / 255 == x, skip the multiplies and divides */
++        for (i = 0; i < pal->ncolors; ++i) {
++            ASSEMBLE_RGBA(&map[i * bpp], dst->BytesPerPixel, dst, (Uint32)pal->colors[i].r,
++                          (Uint32)pal->colors[i].g, (Uint32)pal->colors[i].b, (Uint32)pal->colors[i].a);
++        }
++        return map;
++    }
+     for (i = 0; i < pal->ncolors; ++i) {
+         Uint8 R = (Uint8)((pal->colors[i].r * Rmod) / 255);
+         Uint8 G = (Uint8)((pal->colors[i].g * Gmod) / 255);
+diff --git a/src/video/SDL_surface.c b/src/video/SDL_surface.c
+index 7ef72f5e..2454d183 100644
+--- a/src/video/SDL_surface.c
++++ b/src/video/SDL_surface.c
+@@ -305,6 +305,11 @@ int SDL_SetSurfacePalette(SDL_Surface *surface, SDL_Palette *palette)
+     if (!surface) {
+         return SDL_InvalidParamError("SDL_SetSurfacePalette(): surface");
+     }
++    /* Same palette: the blit map stays valid (SDL_LowerBlit compares palette versions, which
++       catches changed colours). Invalidating here made every palette swap rebuild the map. */
++    if (surface->format->palette == palette) {
++        return 0;
++    }
+     if (SDL_SetPixelFormatPalette(surface->format, palette) < 0) {
+         return -1;
+     }
+diff --git a/src/video/amigaos3/SDL_os3events.c b/src/video/amigaos3/SDL_os3events.c
+index 67c7014d..0415717e 100644
+--- a/src/video/amigaos3/SDL_os3events.c
++++ b/src/video/amigaos3/SDL_os3events.c
+@@ -19,6 +19,7 @@
+ 
+ #include "SDL_os3video.h"
+ #include "SDL_os3events.h"
++#include "SDL_os3mouse.h"
+ #include "../../events/SDL_events_c.h"
+ #include "../../events/SDL_keyboard_c.h"
+ #include "../../events/SDL_mouse_c.h"
+@@ -229,6 +230,8 @@ void OS3_PumpEvents(_THIS)
+     WORD   mousex, mousey;
+     struct Window *intuiwin;
+ 
++    OS3_SagaPointerPump();
++
+     /* Walk all open SDL windows and drain their IDCMP queues */
+     for (sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {
+         data = (OS3_WindowData *)sdlwin->driverdata;
+diff --git a/src/video/amigaos3/SDL_os3framebuffer.c b/src/video/amigaos3/SDL_os3framebuffer.c
+index 14c37108..bcdf876c 100644
+--- a/src/video/amigaos3/SDL_os3framebuffer.c
++++ b/src/video/amigaos3/SDL_os3framebuffer.c
+@@ -150,6 +150,16 @@ void OS3_DestroyWindowFramebuffer(_THIS, SDL_Window *window);
+  * The pure-C version is 4 mask + 4 shift + 3 OR + load/store ~80 cycles.
+  * 2-3x faster on 68030/40 -- direct attack on the OpenTTD memcpy bottleneck
+  * (PDR-015: previously 77 ms / frame at 640x480, this should drop to ~25-35 ms). */
++/* ARGB -> RGBA for PIXFMT_RGBA32 screens: rotate each pixel left by 8 bits. */
++static void MemcpyARGB_to_RGBA(Uint32 *dst, const Uint32 *src, int count)
++{
++    int i;
++    for (i = 0; i < count; i++) {
++        Uint32 p = src[i];
++        dst[i] = (p << 8) | (p >> 24);
++    }
++}
++
+ static void MemcpyARGB_to_BGRA(Uint32 *dst, const Uint32 *src, int count)
+ {
+     int i;
+@@ -181,6 +191,7 @@ int OS3_CreateWindowFramebuffer(_THIS, SDL_Window *window,
+ {
+     SDL_Surface *surface;
+     int w, h;
++    Uint32 rtg_format;
+ 
+     if (!window) {
+         return SDL_SetError("OS3_CreateWindowFramebuffer: no window");
+@@ -206,9 +217,16 @@ int OS3_CreateWindowFramebuffer(_THIS, SDL_Window *window,
+         return 0;
+     }
+ 
+-    /* RTG path: 32-bit ARGB surface */
+-    surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32,
+-                                            SDL_PIXELFORMAT_ARGB8888);
++    /* RTG path: RGB565 on a 16-bit big-endian RGB565 screen (copied to VRAM unchanged),
++       32-bit ARGB otherwise */
++    {
++        OS3_WindowData *wdata = (OS3_WindowData *)window->driverdata;
++        struct BitMap *win_bm = wdata->window->RPort->BitMap;
++        int rgb565 = GetCyberMapAttr(win_bm, CYBRMATTR_ISCYBERGFX) &&
++                     GetCyberMapAttr(win_bm, CYBRMATTR_PIXFMT) == PIXFMT_RGB16;
++        rtg_format = rgb565 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_ARGB8888;
++        surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, rgb565 ? 16 : 32, rtg_format);
++    }
+     if (!surface) {
+         return -1;
+     }
+@@ -240,7 +258,7 @@ int OS3_CreateWindowFramebuffer(_THIS, SDL_Window *window,
+         }
+     }
+ 
+-    *format = SDL_PIXELFORMAT_ARGB8888;
++    *format = rtg_format;
+     *pixels = surface->pixels;
+     *pitch  = surface->pitch;
+ 
+@@ -422,9 +440,46 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
+                 sdl2_prof.bm_bppix = bm_bppix;
+ #endif
+ 
+-                if (lock && bm_base && bm_bppix == OS3_BPP) {
++                /* Older Picasso96 (rtg.library 40.x, as on the Vampire V4) doesn't fill in
++                   LBMI_PIXFMT: it stayed 0 and every pixel was byte-swapped onto an ARGB32 screen
++                   (black showed as pure blue). Ask the bitmap itself when the answer isn't a
++                   32-bit format we know, and leave anything else to WritePixelArray. */
++                if (bm_pixfmt != PIXFMT_ARGB32 && bm_pixfmt != PIXFMT_BGRA32 && bm_pixfmt != PIXFMT_RGBA32 && bm_pixfmt != PIXFMT_RGB16)
++                    bm_pixfmt = GetCyberMapAttr(win_bm, CYBRMATTR_PIXFMT);
++                {
++                    static int fmt_logged = 0;
++                    if (!fmt_logged) {
++                        SDL_Log("OS3_FB: VRAM pixfmt %lu, %lu bytes/pixel", (unsigned long)bm_pixfmt, (unsigned long)bm_bppix);
++                        fmt_logged = 1;
++                    }
++                }
++
++                if (lock && bm_base && bm_bppix == 2 && bm_pixfmt == PIXFMT_RGB16 &&
++                    surface->format->format == SDL_PIXELFORMAT_RGB565) {
++                    /* RGB565 big-endian both sides: straight row copies */
++                    UBYTE *fb = (UBYTE *)bm_base;
++                    for (i = 0; i < numrects; i++) {
++                        const SDL_Rect *r = &rects[i];
++                        const Uint8 *src_row;
++                        Uint8 *dst_row;
++                        int row;
++
++                        if (r->w <= 0 || r->h <= 0) {
++                            continue;
++                        }
++                        src_row = (const Uint8 *)surface->pixels + r->y * surface->pitch + r->x * 2;
++                        dst_row = fb + r->y * bm_pitch + r->x * 2;
++                        for (row = 0; row < r->h; row++) {
++                            SDL_memcpy(dst_row, src_row, r->w * 2);
++                            src_row += surface->pitch;
++                            dst_row += bm_pitch;
++                        }
++                    }
++                    used_lock = 1;
++                } else if (lock && bm_base && bm_bppix == OS3_BPP && surface->format->BytesPerPixel == OS3_BPP &&
++                    (bm_pixfmt == PIXFMT_ARGB32 || bm_pixfmt == PIXFMT_BGRA32 || bm_pixfmt == PIXFMT_RGBA32)) {
+                     UBYTE *fb = (UBYTE *)bm_base;
+-                    int needs_swap = (bm_pixfmt != 11); /* 11 = PIXFMT_ARGB32 */
++                    int needs_swap = (bm_pixfmt != PIXFMT_ARGB32);
+ #ifdef SDL_OS3_PROFILE
+                     sdl2_prof.needs_swap = needs_swap;
+                     _t0 = SDL2_PROF_NOW();
+@@ -451,7 +506,10 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
+                             /* VRAM is BGRA32 or other non-ARGB format:
+                              * inline bswap32 during copy (one pass) */
+                             for (row = 0; row < r->h; row++) {
+-                                MemcpyARGB_to_BGRA(dst_row, src_row, r->w);
++                                if (bm_pixfmt == PIXFMT_RGBA32)
++                                    MemcpyARGB_to_RGBA(dst_row, src_row, r->w);
++                                else
++                                    MemcpyARGB_to_BGRA(dst_row, src_row, r->w);
+                                 src_row = (const Uint32 *)((const Uint8 *)src_row + surface->pitch);
+                                 dst_row = (Uint32 *)((Uint8 *)dst_row + bm_pitch);
+                             }
+diff --git a/src/video/amigaos3/SDL_os3mouse.c b/src/video/amigaos3/SDL_os3mouse.c
+index 9de14c41..b4df1b04 100644
+--- a/src/video/amigaos3/SDL_os3mouse.c
++++ b/src/video/amigaos3/SDL_os3mouse.c
+@@ -24,6 +24,8 @@
+ #include <proto/graphics.h>
+ #include <exec/types.h>
+ #include <exec/memory.h>
++#include <exec/execbase.h>
++#include <intuition/intuitionbase.h>
+ #ifdef WARPUP
+ #pragma pop
+ #endif
+@@ -42,8 +44,190 @@ typedef struct {
+     int    hot_x;         /* Hot spot X */
+     int    hot_y;         /* Hot spot Y */
+     Uint32 colors[3];     /* Chosen palette colors as 0x00RRGGBB */
++    ULONG *saga_image;    /* Apollo V4: 32x32 pointer as 512 longs of two (index, $FF/$00) pixels */
++    ULONG *saga_palette;  /* Apollo V4: 0x00RRGGBB for palette entries 0..saga_colors-1 */
++    int    saga_colors;
+ } OS3_CursorData;
+ 
++/* ------------------------------------------------------------------ */
++/* Apollo V4 SAGA pointer: 32x32, 8-bit index, 256-colour palette     */
++/* ------------------------------------------------------------------ */
++
++/* ApolloKnowledgeBase core/saga-registers/pointer.md (Core 12500+):
++   image at $DFD000, 1024 pixels of two bytes (colour index, then $FF opaque
++   or $00 half transparent), index 0 transparent; palette index word to
++   $DFF3A8, then R8G8B8 long to $DFF3AA. The image must be written as longs:
++   byte and word writes do not reach every pixel (measured, core 12846).
++   The OS positions the pointer and rewrites the image only when Intuition's
++   pointer changes, so Intuition gets a blank sprite carrying the hotspot and
++   the real image is written over it. */
++#define SAGA_POINTER_IMAGE   ((volatile ULONG *)0xDFD000)
++#define SAGA_POINTER_PALIDX  (*(volatile UWORD *)0xDFF3A8)
++#define SAGA_POINTER_PALRGB  (*(volatile ULONG *)0xDFF3AA)
++#define SAGA_POINTER_SIZE    32
++/* entries 1-3 are the classic pointer colours the OS writes; ours start above */
++#define SAGA_FIRST_COLOR     4
++#define SAGA_MAX_COLORS      (256 - SAGA_FIRST_COLOR)
++
++static int saga_pointer_state = -1;           /* -1 unknown, 0 no, 1 yes */
++static OS3_CursorData *saga_shown = NULL;     /* cursor whose image is on the sprite */
++static struct Screen *saga_screen = NULL;     /* the screen it was shown on */
++static int saga_refresh = 0;                  /* pumps that still write the image again */
++static int saga_was_front = 0;
++static UWORD *saga_blank = NULL;              /* CHIP RAM blank sprite for SetPointer */
++
++static int OS3_HaveSagaPointer(void)
++{
++    if (saga_pointer_state < 0) {
++        saga_pointer_state = 0;
++        /* 68080 first: only then may SAGA registers be read */
++        if (SysBase->AttnFlags & (1 << 10)) {
++            UWORD board = (UWORD)(*(volatile UWORD *)0xDFF3FC >> 8);
++            UWORD core = *(volatile UWORD *)0xDFF3EA;
++            /* V4 boards: Firebird 3, IceDrake 4, Standalone 5, Manticore 7, UniCorn 8 */
++            if ((board == 3 || board == 4 || board == 5 || board == 7 || board == 8) && core >= 12500) {
++                saga_pointer_state = 1;
++            }
++        }
++        if (SDL_getenv("SDL_AMIGA_NOSAGAPOINTER")) {
++            saga_pointer_state = 0;
++        }
++    }
++    return saga_pointer_state;
++}
++
++static void OS3_SagaUpload(const OS3_CursorData *data)
++{
++    int i;
++
++    for (i = 0; i < data->saga_colors; i++) {
++        SAGA_POINTER_PALIDX = (UWORD)(SAGA_FIRST_COLOR + i);
++        SAGA_POINTER_PALRGB = data->saga_palette[i];
++    }
++    for (i = 0; i < SAGA_POINTER_SIZE * SAGA_POINTER_SIZE / 2; i++) {
++        SAGA_POINTER_IMAGE[i] = data->saga_image[i];
++    }
++}
++
++/* 0 transparent, 1 half transparent, 2 opaque */
++static int OS3_SagaCoverage(Uint32 px)
++{
++    Uint8 alpha = (Uint8)(px >> 24);
++    if (alpha < 32) return 0;
++    if (alpha < 224) return 1;
++    return 2;
++}
++
++/* Converts an ARGB8888 cursor to the SAGA pointer format. A cursor larger than
++   32x32 is cropped to the 32x32 window starting at its top-left visible pixel;
++   the hotspot is moved with it (it may then lie outside the sprite).
++   Returns 0 on success. */
++static int OS3_BuildSagaPointer(SDL_Surface *surface, int hot_x, int hot_y,
++                                OS3_CursorData *data, int *out_hot_x, int *out_hot_y)
++{
++    int x0 = surface->w, y0 = surface->h;
++    int x, y, i;
++    int shift;
++    UBYTE *index;
++
++    for (y = 0; y < surface->h; y++) {
++        const Uint32 *row = (const Uint32 *)((const Uint8 *)surface->pixels + y * surface->pitch);
++        for (x = 0; x < surface->w; x++) {
++            if (OS3_SagaCoverage(row[x])) {
++                if (x < x0) x0 = x;
++                if (y < y0) y0 = y;
++            }
++        }
++    }
++    if (x0 == surface->w) {
++        x0 = 0;
++        y0 = 0;
++    }
++    /* keep the window inside the surface where it can */
++    if (surface->w <= SAGA_POINTER_SIZE) x0 = 0;
++    else if (x0 > surface->w - SAGA_POINTER_SIZE) x0 = surface->w - SAGA_POINTER_SIZE;
++    if (surface->h <= SAGA_POINTER_SIZE) y0 = 0;
++    else if (y0 > surface->h - SAGA_POINTER_SIZE) y0 = surface->h - SAGA_POINTER_SIZE;
++
++    data->saga_image = (ULONG *)SDL_calloc(SAGA_POINTER_SIZE * SAGA_POINTER_SIZE / 2, sizeof(ULONG));
++    data->saga_palette = (ULONG *)SDL_calloc(SAGA_MAX_COLORS, sizeof(ULONG));
++    index = (UBYTE *)SDL_calloc(SAGA_POINTER_SIZE * SAGA_POINTER_SIZE, 2);
++    if (!data->saga_image || !data->saga_palette || !index) {
++        SDL_free(index);
++        return -1;
++    }
++
++    /* Collect the colours; drop low bits until they fit in the palette */
++    for (shift = 0; shift <= 6; shift++) { /* at 6 bits dropped 64 colours always fit */
++        Uint32 mask = (0xFFu << shift) & 0xFFu;
++        Uint32 rgbmask = (mask << 16) | (mask << 8) | mask;
++        int overflow = 0;
++
++        data->saga_colors = 0;
++        for (y = 0; y < SAGA_POINTER_SIZE && !overflow; y++) {
++            const Uint32 *row;
++            if (y0 + y >= surface->h) break;
++            row = (const Uint32 *)((const Uint8 *)surface->pixels + (y0 + y) * surface->pitch);
++            for (x = 0; x < SAGA_POINTER_SIZE; x++) {
++                Uint32 px, rgb;
++                int cov;
++                UBYTE *pixel = index + 2 * (y * SAGA_POINTER_SIZE + x);
++
++                if (x0 + x >= surface->w) break;
++                px = row[x0 + x];
++                cov = OS3_SagaCoverage(px);
++                if (!cov) continue;
++                rgb = px & rgbmask;
++                for (i = 0; i < data->saga_colors; i++) {
++                    if (data->saga_palette[i] == rgb) break;
++                }
++                if (i == data->saga_colors) {
++                    if (i == SAGA_MAX_COLORS) {
++                        overflow = 1;
++                        break;
++                    }
++                    data->saga_palette[data->saga_colors++] = rgb;
++                }
++                pixel[0] = (UBYTE)(SAGA_FIRST_COLOR + i);
++                pixel[1] = (UBYTE)(cov == 2 ? 0xFF : 0x00);
++            }
++        }
++        if (!overflow) break;
++        SDL_memset(index, 0, SAGA_POINTER_SIZE * SAGA_POINTER_SIZE * 2);
++    }
++
++    for (i = 0; i < SAGA_POINTER_SIZE * SAGA_POINTER_SIZE / 2; i++) {
++        const UBYTE *p = index + 4 * i;
++        data->saga_image[i] = ((ULONG)p[0] << 24) | ((ULONG)p[1] << 16) | ((ULONG)p[2] << 8) | (ULONG)p[3];
++    }
++    SDL_free(index);
++
++    *out_hot_x = hot_x - x0;
++    *out_hot_y = hot_y - y0;
++    return 0;
++}
++
++/* Called from OS3_PumpEvents: writes the image again for a few pumps after a
++   change (in case the OS applies Intuition's blank sprite later than we write)
++   and whenever our screen comes back to the front. */
++void OS3_SagaPointerPump(void)
++{
++    int front;
++
++    if (!saga_shown || !saga_screen) {
++        return;
++    }
++    front = (IntuitionBase->FirstScreen == saga_screen);
++    if (front && !saga_was_front) {
++        saga_refresh = 4;
++    }
++    saga_was_front = front;
++    if (front && saga_refresh > 0) {
++        saga_refresh--;
++        OS3_SagaUpload(saga_shown);
++    }
++}
++
+ /* Forward declarations */
+ static SDL_Cursor *OS3_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y);
+ static SDL_Cursor *OS3_CreateSystemCursor(SDL_SystemCursor id);
+@@ -298,6 +482,29 @@ static SDL_Cursor *OS3_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y)
+ 
+     SDL_assert(surface->format->format == SDL_PIXELFORMAT_ARGB8888);
+ 
++    if (OS3_HaveSagaPointer()) {
++        int saga_hx, saga_hy;
++
++        cursor = (SDL_Cursor *)SDL_calloc(1, sizeof(*cursor));
++        data = (OS3_CursorData *)SDL_calloc(1, sizeof(*data));
++        if (!cursor || !data || OS3_BuildSagaPointer(surface, hot_x, hot_y, data, &saga_hx, &saga_hy) != 0) {
++            if (data) {
++                SDL_free(data->saga_image);
++                SDL_free(data->saga_palette);
++            }
++            SDL_free(data);
++            SDL_free(cursor);
++            SDL_OutOfMemory();
++            return NULL;
++        }
++        data->width = SAGA_POINTER_SIZE;
++        data->height = SAGA_POINTER_SIZE;
++        data->hot_x = saga_hx;
++        data->hot_y = saga_hy;
++        cursor->driverdata = data;
++        return cursor;
++    }
++
+     /* Find dominant colors */
+     num_colors = OS3_FindTopColors(surface, surface->w, surface->h, colors);
+     if (num_colors == 0) {
+@@ -376,6 +583,28 @@ static int OS3_ShowCursor(SDL_Cursor *cursor)
+     if (cursor) {
+         OS3_CursorData *data = (OS3_CursorData *)cursor->driverdata;
+ 
++        if (data && data->saga_image) {
++            /* Intuition keeps positioning the pointer from a blank sprite whose
++               offsets carry the hotspot; the SAGA image is written over it */
++            if (!saga_blank) {
++                /* 2 control + 2 data (1 line) + 2 terminator words */
++                saga_blank = (UWORD *)AllocMem(6 * sizeof(UWORD), MEMF_CHIP | MEMF_CLEAR);
++            }
++            if (!saga_blank) {
++                return SDL_OutOfMemory();
++            }
++            SetPointer(iwin, saga_blank, 1, 16, (WORD)(-data->hot_x), (WORD)(-data->hot_y));
++            saga_shown = data;
++            saga_screen = screen;
++            saga_was_front = (IntuitionBase->FirstScreen == screen);
++            saga_refresh = 4;
++            if (saga_was_front) {
++                OS3_SagaUpload(data);
++            }
++            return 0;
++        }
++        saga_shown = NULL;
++
+         if (!data || !data->sprite_data) {
+             ClearPointer(iwin);
+             return 0;
+@@ -397,6 +626,8 @@ static int OS3_ShowCursor(SDL_Cursor *cursor)
+         static UWORD *empty_sprite = NULL;
+         static ULONG empty_size = 0;
+ 
++        saga_shown = NULL;
++
+         if (!empty_sprite) {
+             /* 2 control + 2 data (1 line) + 2 terminator = 6 words */
+             empty_size = 6 * sizeof(UWORD);
+@@ -418,6 +649,11 @@ static void OS3_FreeCursor(SDL_Cursor *cursor)
+ 
+     data = (OS3_CursorData *)cursor->driverdata;
+     if (data) {
++        if (saga_shown == data) {
++            saga_shown = NULL;
++        }
++        SDL_free(data->saga_image);
++        SDL_free(data->saga_palette);
+         if (data->sprite_data && data->alloc_size > 0) {
+             FreeMem(data->sprite_data, data->alloc_size);
+         }
+diff --git a/src/video/amigaos3/SDL_os3mouse.h b/src/video/amigaos3/SDL_os3mouse.h
+index f11bbab9..53710837 100644
+--- a/src/video/amigaos3/SDL_os3mouse.h
++++ b/src/video/amigaos3/SDL_os3mouse.h
+@@ -10,5 +10,6 @@
+ 
+ extern void OS3_InitMouse(void);
+ extern void OS3_QuitMouse(void);
++extern void OS3_SagaPointerPump(void);
+ 
+ #endif /* SDL_os3mouse_h_ */
+diff --git a/src/video/amigaos3/SDL_os3video.c b/src/video/amigaos3/SDL_os3video.c
+index 669114bf..d2fa499c 100644
+--- a/src/video/amigaos3/SDL_os3video.c
++++ b/src/video/amigaos3/SDL_os3video.c
+@@ -342,6 +342,43 @@ static void OS3_GetDisplayModes(_THIS, SDL_VideoDisplay *display)
+     }
+ }
+ 
++/* Close the display's fullscreen screen. Intuition refuses to close a screen that still has
++   windows, so first close our windows on it (their framebuffers point into those windows).
++   The pointer is kept if CloseScreen still fails, so the screen is never closed twice. */
++static void OS3_CloseDisplayScreen(_THIS, OS3_DisplayData *data)
++{
++    struct Screen *screen;
++    SDL_Window *window;
++
++    if (!data || !data->fullscreen_screen) {
++        return;
++    }
++    screen = data->fullscreen_screen;
++
++    for (window = _this->windows; window; window = window->next) {
++        OS3_WindowData *wdata = (OS3_WindowData *)window->driverdata;
++        if (!wdata || wdata->screen != screen) {
++            continue;
++        }
++        OS3_DestroyWindowFramebuffer(_this, window);
++        if (wdata->window) {
++            ClearPointer(wdata->window);
++            CloseWindow(wdata->window);
++            wdata->window = NULL;
++        }
++        wdata->screen = NULL;
++        wdata->is_fullscreen = 0;
++    }
++
++    if (screen->UserData) { /* empty pointer sprite (CHIP RAM) set by the fullscreen window */
++        FreeMem(screen->UserData, 6 * sizeof(UWORD));
++        screen->UserData = NULL;
++    }
++    if (CloseScreen(screen)) {
++        data->fullscreen_screen = NULL;
++    }
++}
++
+ static int OS3_SetDisplayMode(_THIS, SDL_VideoDisplay *display,
+                               SDL_DisplayMode *mode)
+ {
+@@ -350,12 +387,12 @@ static int OS3_SetDisplayMode(_THIS, SDL_VideoDisplay *display,
+     struct Screen *screen;
+     int depth;
+ 
+-    if (!mode) {
+-        /* NULL mode = restore desktop mode. Close fullscreen screen if any. */
+-        if (data && data->fullscreen_screen) {
+-            CloseScreen(data->fullscreen_screen);
+-            data->fullscreen_screen = NULL;
+-        }
++    /* SDL restores the desktop by passing the desktop mode itself (SDL_SetDisplayModeForDisplay
++       with no mode), not NULL: opening a screen for it left an empty exclusive screen in front
++       after every fullscreen exit. Both mean: close our screen, the Workbench is the desktop. */
++    if (!mode || (mode->w == display->desktop_mode.w && mode->h == display->desktop_mode.h &&
++                  mode->format == display->desktop_mode.format)) {
++        OS3_CloseDisplayScreen(_this, data);
+         return 0;
+     }
+ 
+@@ -366,10 +403,17 @@ static int OS3_SetDisplayMode(_THIS, SDL_VideoDisplay *display,
+         return 0;
+     }
+ 
++    /* The display is added with SDL_AddBasicVideoDisplay, so it has no driverdata to keep a
++       screen in: one opened here could never be closed again (it stayed behind the Workbench
++       after every run). The fullscreen window opens its own screen (OS3_OpenFullscreen). */
++    if (!data) {
++        return 0;
++    }
++
+     /* Close any previous fullscreen screen */
++    OS3_CloseDisplayScreen(_this, data);
+     if (data && data->fullscreen_screen) {
+-        CloseScreen(data->fullscreen_screen);
+-        data->fullscreen_screen = NULL;
++        return SDL_SetError("OS3_SetDisplayMode: previous screen could not be closed");
+     }
+ 
+     depth = SDL_BYTESPERPIXEL(mode->format) * 8;
+diff --git a/src/video/amigaos3/SDL_os3window.c b/src/video/amigaos3/SDL_os3window.c
+index 0094ada3..d4c6dbb2 100644
+--- a/src/video/amigaos3/SDL_os3window.c
++++ b/src/video/amigaos3/SDL_os3window.c
+@@ -146,6 +146,15 @@ static void OS3_CloseWindowAndScreen(OS3_WindowData *data)
+     data->is_fullscreen = 0;
+ }
+ 
++/* RTG screen depth: 32 unless the application set the hint SDL_OS3_SCREEN_DEPTH to "16"
++   (16-bit RGB565, half the memory traffic of 32-bit; the window surface is then RGB565 too).
++   A hint, since SDL_getenv on OS3 does not see variables set with SetEnv. */
++static int OS3_RequestedDepth(void)
++{
++    const char *hint = SDL_GetHint("SDL_OS3_SCREEN_DEPTH");
++    return (hint && SDL_atoi(hint) == 16) ? 16 : 32;
++}
++
+ /* --- Internal: open a custom screen + borderless window --- */
+ static int OS3_OpenScreen(OS3_WindowData *data, int w, int h,
+                           ULONG modeid, int depth)
+@@ -229,7 +238,7 @@ static int OS3_OpenFullscreen(OS3_WindowData *data, int w, int h)
+     modeid = BestCModeIDTags(
+         CYBRBIDTG_NominalWidth,  w,
+         CYBRBIDTG_NominalHeight, h,
+-        CYBRBIDTG_Depth,         32,
++        CYBRBIDTG_Depth,         (ULONG)OS3_RequestedDepth(),
+         TAG_DONE
+     );
+     if (modeid == INVALID_ID) {
+@@ -249,7 +258,7 @@ static int OS3_OpenFullscreen(OS3_WindowData *data, int w, int h)
+         return SDL_SetError("OS3: no suitable RTG fullscreen mode found");
+     }
+ 
+-    return OS3_OpenScreen(data, w, h, modeid, 32);
++    return OS3_OpenScreen(data, w, h, modeid, OS3_RequestedDepth());
+ }
+ 
+ /* --- Internal: open a windowed window on WB or custom screen --- */
+@@ -359,7 +368,7 @@ static int OS3_OpenWindowed(OS3_WindowData *data, SDL_Window *window)
+         modeid = BestCModeIDTags(
+             CYBRBIDTG_NominalWidth,  scrw,
+             CYBRBIDTG_NominalHeight, scrh,
+-            CYBRBIDTG_Depth,         32,
++            CYBRBIDTG_Depth,         (ULONG)OS3_RequestedDepth(),
+             TAG_DONE
+         );
+         if (modeid == INVALID_ID) {
+@@ -378,7 +387,7 @@ static int OS3_OpenWindowed(OS3_WindowData *data, SDL_Window *window)
+             return SDL_SetError("OS3: no RTG mode found for windowed");
+         }
+ 
+-        return OS3_OpenScreen(data, scrw, scrh, modeid, 32);
++        return OS3_OpenScreen(data, scrw, scrh, modeid, OS3_RequestedDepth());
+     }
+     return 0;
+ }
+@@ -501,8 +510,18 @@ void OS3_DestroyWindow(_THIS, SDL_Window *window)
+     /* Destroy framebuffer surface first */
+     OS3_DestroyWindowFramebuffer(_this, window);
+ 
+-    /* Close window before screen -- mandatory order per ADCD */
+-    OS3_CloseWindowAndScreen(data);
++    /* Close window before screen -- mandatory order per ADCD. If the screen is the display's
++       fullscreen screen, forget it there too, so SetDisplayMode never closes it a second time */
++    {
++        SDL_VideoDisplay *display = SDL_GetDisplayForWindow(window);
++        OS3_DisplayData *disp_data = display ? (OS3_DisplayData *)display->driverdata : NULL;
++        struct Screen *screen = data->screen;
++
++        OS3_CloseWindowAndScreen(data);
++        if (disp_data && screen && disp_data->fullscreen_screen == screen) {
++            disp_data->fullscreen_screen = NULL;
++        }
++    }
+ 
+     SDL_free(data);
+     window->driverdata = NULL;

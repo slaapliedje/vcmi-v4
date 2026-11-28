@@ -1,0 +1,2 @@
+Copy OUT:copytest RAM:
+RAM:copytest 0 >OUT:copytest.txt

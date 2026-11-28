@@ -1,0 +1,4 @@
+Echo "loading"
+VCMI:vcmiclient --help >OUT:help.txt
+Echo "rc=$RC"
+CPU

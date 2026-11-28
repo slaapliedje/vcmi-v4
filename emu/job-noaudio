@@ -1,0 +1,6 @@
+Resident C:Copy PURE
+Copy VCMI:vcmiclient RAM:
+CD VCMI:
+SetEnv SDL_AUDIODRIVER none
+RAM:vcmiclient --onlyAI --testmap "Maps/Good to Go.h3m" >OUT:vcmi.log
+Echo "rc=$RC"

@@ -1,0 +1,9 @@
+Echo "step1 tasks"
+AUTO:C/tasks >OUT:tasks0.txt
+Echo "step2 list"
+List VCMI:vcmiclient
+Echo "step3 version"
+Version VCMI:vcmiclient
+Echo "step4 help"
+VCMI:vcmiclient --help >OUT:help.txt
+Echo "step5 rc=$RC"

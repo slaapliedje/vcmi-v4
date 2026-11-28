@@ -1,0 +1,4 @@
+Echo copy
+Copy VCMI:vcmiclient RAM:
+Echo copied
+List RAM:vcmiclient

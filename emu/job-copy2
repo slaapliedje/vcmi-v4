@@ -1,0 +1,4 @@
+Echo copy
+Copy VCMI:Data/H3ab_spr.lod RAM:
+Echo copied
+List RAM:#?.lod

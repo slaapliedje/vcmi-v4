@@ -1,0 +1,16 @@
+--- a/libs/filesystem/src/directory.cpp
++++ b/libs/filesystem/src/directory.cpp
+@@ -1192,11 +1192,13 @@
+     // At most one of the two options may be specified, and follow_directory_symlink is ignored for directory_iterator.
+     BOOST_ASSERT((opts & (directory_options::follow_directory_symlink | directory_options::_detail_no_follow)) != (directory_options::follow_directory_symlink | directory_options::_detail_no_follow));
+ 
++#if !defined(__amigaos__) // AmigaOS: "" is the current directory (opendir("") is mapped to it by the port)
+     if (BOOST_UNLIKELY(p.empty()))
+     {
+         emit_error(not_found_error_code, p, ec, "boost::filesystem::directory_iterator::construct");
+         return;
+     }
++#endif
+ 
+     if (ec)
+         ec->clear();

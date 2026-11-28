@@ -1,0 +1,55 @@
+--- a/boost/uuid/detail/random_device.hpp
++++ b/boost/uuid/detail/random_device.hpp
+@@ -60,6 +60,52 @@
+ } // uuids
+ } // boost
+ 
++#elif defined(__amigaos__)
++
++// AmigaOS (VCMI port): libstdc++'s std::random_device only knows /dev/urandom, which AmigaOS lacks.
++// Seed from the clock, a stack address and a counter, mixed with splitmix64; enough for UUIDs.
++#include <chrono>
++#include <cstdint>
++#include <limits>
++
++namespace boost {
++namespace uuids {
++namespace detail {
++
++struct random_device
++{
++    random_device()
++    {
++        std::uint64_t seed = static_cast<std::uint64_t>( std::chrono::high_resolution_clock::now().time_since_epoch().count() );
++        seed ^= static_cast<std::uint64_t>( reinterpret_cast<std::uintptr_t>( this ) ) << 32;
++        static std::uint64_t instances = 0;
++        state_ = seed + 0x9E3779B97F4A7C15ull * ++instances;
++    }
++
++    random_device( random_device&& ) = delete;
++    random_device& operator=( random_device&& ) = delete;
++
++    using result_type = unsigned;
++
++    static constexpr result_type min() { return std::numeric_limits<result_type>::min(); }
++    static constexpr result_type max() { return std::numeric_limits<result_type>::max(); }
++
++    result_type operator()()
++    {
++        std::uint64_t z = ( state_ += 0x9E3779B97F4A7C15ull );
++        z = ( z ^ ( z >> 30 ) ) * 0xBF58476D1CE4E5B9ull;
++        z = ( z ^ ( z >> 27 ) ) * 0x94D049BB133111EBull;
++        return static_cast<result_type>( z ^ ( z >> 31 ) );
++    }
++
++private:
++    std::uint64_t state_;
++};
++
++} // detail
++} // uuids
++} // boost
++
+ #else
+ 
+ #include <random>

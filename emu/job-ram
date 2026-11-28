@@ -1,0 +1,8 @@
+Resident C:Wait PURE
+Resident C:Copy PURE
+Echo "copy"
+Copy VCMI:vcmiclient RAM:
+Echo "copied"
+RAM:vcmiclient --help >RAM:help.txt
+Echo "rc=$RC"
+Copy RAM:help.txt OUT:

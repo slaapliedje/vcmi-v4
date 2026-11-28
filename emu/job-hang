@@ -1,0 +1,10 @@
+Resident C:Wait PURE
+Echo "start"
+Run >OUT:help.txt VCMI:vcmiclient --help
+Echo "after run"
+Wait 40
+Echo "tasks"
+AUTO:C/tasks >RAM:t.txt
+Echo "tasks done"
+Copy RAM:t.txt OUT:tasks1.txt
+Echo "copied"

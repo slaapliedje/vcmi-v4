@@ -1,0 +1,9 @@
+Assign Games: OUT:
+Run >OUT:v4mon.out AUTO:C/v4mon SECS=3
+Wait 3
+Echo "spinning"
+AUTO:C/spin 25 >OUT:spin.out
+Echo "spin returned"
+Wait 2
+Echo >RAM:v4mon-quit x
+Wait 3
