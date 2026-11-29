@@ -5,7 +5,7 @@
 
 HOMM3_FOLDER is an installed copy of the game (Shadow of the Dragon or Complete, e.g. from GOG).
 OUTPUT_FOLDER receives what VCMI needs, ready to copy to the Amiga:
-    Data/   the .lod and .snd archives (videos are left out: the V4 build does not play them)
+    Data/   the .lod, .snd and .vid archives (graphics, sounds, videos)
     Maps/   the maps and campaigns
     Mp3/    the music as 16-bit PCM AIFF, 44.1 kHz: the Amiga plays it on Arne without decoding
             (named NAME.aiff, as the game looks for it)
@@ -57,7 +57,7 @@ def main():
     if missing:
         sys.exit(f"Missing from {data}: {', '.join(missing)}. VCMI needs Shadow of the Dragon or the Complete edition")
 
-    print(f"Data: {copy_files(data, a.output / 'Data', {'.lod', '.snd'})} archives")
+    print(f"Data: {copy_files(data, a.output / 'Data', {'.lod', '.snd', '.vid'})} archives")
     maps = find_dir(a.homm3, "Maps")
     if maps:
         print(f"Maps: {copy_files(maps, a.output / 'Maps', {'.h3m', '.h3c', '.tut'})} maps, campaigns and the tutorial")

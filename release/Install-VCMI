@@ -109,11 +109,11 @@
 )
 
 (copyfiles
-  (prompt "Copying the Heroes III data.")
+  (prompt "Copying the Heroes III data and videos.")
   (help @copyfiles-help)
   (source #data)
   (dest (tackon @default-dest "Data"))
-  (pattern "#?.(lod|snd)")
+  (pattern "#?.(lod|snd|vid)")
   (files)
   (optional "force")
 )
