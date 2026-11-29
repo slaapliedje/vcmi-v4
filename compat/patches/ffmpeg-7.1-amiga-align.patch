@@ -1,0 +1,14 @@
+--- a/libavutil/mem_internal.h	2026-11-28 17:40:30.599162326 -0700
++++ b/libavutil/mem_internal.h	2026-11-28 17:40:30.601224089 -0700
+@@ -81,6 +81,11 @@
+     #define DECLARE_ALIGNED_T(n,t,v)    t __attribute__ ((aligned (FFMIN(n, 16)))) v
+     #define DECLARE_ASM_ALIGNED(n,t,v)  t av_used __attribute__ ((aligned (FFMIN(n, 16)))) v
+     #define DECLARE_ASM_CONST(n,t,v)    static const t av_used __attribute__ ((aligned (FFMIN(n, 16)))) v
++#elif defined(__amigaos__)
++    /* Amiga hunk objects align to 8 bytes at most */
++    #define DECLARE_ALIGNED_T(n,t,v)    t __attribute__ ((aligned (FFMIN(n, 8)))) v
++    #define DECLARE_ASM_ALIGNED(n,t,v)  t av_used __attribute__ ((aligned (FFMIN(n, 8)))) v
++    #define DECLARE_ASM_CONST(n,t,v)    static const t av_used __attribute__ ((aligned (FFMIN(n, 8)))) v
+ #elif defined(__GNUC__) || defined(__clang__)
+     #define DECLARE_ALIGNED_T(n,t,v)    t __attribute__ ((aligned (n))) v
+     #define DECLARE_ASM_ALIGNED(n,t,v)  t av_used __attribute__ ((aligned (n))) v

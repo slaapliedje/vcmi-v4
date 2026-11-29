@@ -1,7 +1,7 @@
 #!/bin/bash
 # Cross-build VCMI's dependencies for AmigaOS / Vampire V4 (GCC 16.2, newlib) into port/sysroot.
 #   ./build-deps.sh            build everything not built yet
-#   ./build-deps.sh boost      (re)build one package: zlib minizip iconv boost lua tbb
+#   ./build-deps.sh boost      (re)build one package: zlib minizip iconv boost lua tbb ffmpeg
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 PORT=$(dirname "$HERE")
@@ -29,6 +29,7 @@ ZLIB_V=1.3.1
 ICONV_V=1.17
 BOOST_V=1.86.0
 LUA_V=5.4.7
+FFMPEG_V=7.1.1
 
 fetch() { # url sha256
 	local f=$DL/$(basename "$1")
@@ -183,6 +184,25 @@ build_libsquish() { # DXT decoding for HD Edition assets (VCMI client)
 	done_ libsquish
 }
 
+build_ffmpeg() { # Heroes III videos only: Smacker and Bink, with their audio; no threads, no asm
+	local a; a=$(fetch https://ffmpeg.org/releases/ffmpeg-$FFMPEG_V.tar.xz 733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1)
+	local d; d=$(unpack "$a" ffmpeg-$FFMPEG_V)
+	cd "$d"
+	for pf in "$PORT"/compat/patches/ffmpeg-*.patch; do patch -p1 -N -r - < "$pf" || true; done
+	make distclean >/dev/null 2>&1 || true
+	./configure --prefix="$SYSROOT" --enable-cross-compile --cross-prefix=$HOST- --arch=m68k \
+		--target-os=none --pkg-config=false --disable-autodetect --disable-everything \
+		--disable-programs --disable-doc --disable-network --disable-avdevice --disable-avfilter \
+		--disable-pthreads --disable-w32threads --disable-os2threads --disable-asm --disable-debug \
+		--enable-static --disable-shared --enable-avcodec --enable-avformat --enable-swscale --enable-swresample \
+		--enable-decoder=bink,binkaudio_rdft,binkaudio_dct,smacker,smackaud \
+		--enable-demuxer=bink,smacker \
+		--extra-cflags="$CPU $ILP32 $POSIX -O2 -fomit-frame-pointer" --extra-ldflags="$CPU"
+	make -j"$JOBS"
+	make install
+	done_ ffmpeg
+}
+
 build_tbb() { # header-only serial stand-in, see port/tbb-shim
 	rm -rf "$SYSROOT/include/tbb"
 	cp -r "$PORT/tbb-shim/include/tbb" "$SYSROOT/include/"
@@ -192,7 +212,7 @@ build_tbb() { # header-only serial stand-in, see port/tbb-shim
 }
 
 ONLY=${1:-}
-for p in compat zlib minizip iconv boost lua tbb sdl2 sdl2_image sdl2_mixer sdl2_ttf libsquish; do
+for p in compat zlib minizip iconv boost lua tbb sdl2 sdl2_image sdl2_mixer sdl2_ttf libsquish ffmpeg; do
 	if want $p; then ( build_$p ); fi   # plain subshell: set -e stays active inside (a "|| ..." here would disable it)
 done
 echo "sysroot: $SYSROOT"
