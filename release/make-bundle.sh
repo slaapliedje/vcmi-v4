@@ -27,7 +27,11 @@ cp "$REL/Defaults/settings.json" "$B/VCMI/user/config/settings.json"
 
 D=$(find_dir "$H3" Data)
 [ -n "$D" ] || { echo "no Data folder in $H3" >&2; exit 1; }
-find "$D" -maxdepth 1 -type f \( -iname '*.lod' -o -iname '*.snd' -o -iname '*.vid' \) -exec cp {} "$B/VCMI/Data/" \;
+find "$D" -maxdepth 1 -type f \( -iname '*.lod' -o -iname '*.snd' \) -exec cp {} "$B/VCMI/Data/" \;
+# videos without the Smacker copies of Bink videos (never played)
+find "$D" -maxdepth 1 -type f -iname '*.vid' | while IFS= read -r v; do
+	python3 "$PORT/release/slim-vid.py" "$v" "$B/VCMI/Data/$(basename "$v")"
+done
 M=$(find_dir "$H3" Maps)
 [ -n "$M" ] && find "$M" -maxdepth 1 -type f \( -iname '*.h3m' -o -iname '*.h3c' -o -iname '*.tut' \) -exec cp {} "$B/VCMI/Maps/" \;
 if [ -n "$AIFF" ]; then
