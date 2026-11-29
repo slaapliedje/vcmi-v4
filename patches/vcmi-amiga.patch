@@ -4505,7 +4505,7 @@ index 0117025..edee4f9 100644
  	CSoundHandler();
  	~CSoundHandler();
 diff --git a/clientsdl2/media/CVideoHandler.cpp b/clientsdl2/media/CVideoHandler.cpp
-index 61633fc..37a88b9 100644
+index 61633fc..f105a14 100644
 --- a/clientsdl2/media/CVideoHandler.cpp
 +++ b/clientsdl2/media/CVideoHandler.cpp
 @@ -26,6 +26,7 @@
@@ -4535,7 +4535,7 @@ index 61633fc..37a88b9 100644
  	}
  
  	if (sws == nullptr)
-@@ -329,6 +338,117 @@ void FFMpegStream::decodeNextFrame()
+@@ -329,6 +338,132 @@ void FFMpegStream::decodeNextFrame()
  	}
  }
  
@@ -4627,6 +4627,21 @@ index 61633fc..37a88b9 100644
 +	}
 +}
 +
++void rgb24ToRgb565(const AVFrame * frame, SDL_Surface * out)
++{
++	const int * cols = columnMap(frame->width, out->w).data();
++	for (int row = 0; row < out->h; row++)
++	{
++		const ui8 * s = frame->data[0] + sourceRow(row, frame->height, out->h) * frame->linesize[0];
++		ui16 * d = reinterpret_cast<ui16 *>(static_cast<ui8 *>(out->pixels) + row * out->pitch);
++		for (int col = 0; col < out->w; col++)
++		{
++			const ui8 * p = s + cols[col] * 3;
++			d[col] = ((p[0] & 0xF8) << 8) | ((p[1] & 0xFC) << 3) | (p[2] >> 3);
++		}
++	}
++}
++
 +void pal8ToRgb565(const AVFrame * frame, SDL_Surface * out)
 +{
 +	ui16 lut[256];
@@ -4653,7 +4668,7 @@ index 61633fc..37a88b9 100644
  bool CVideoInstance::loadNextFrame()
  {
  	decodeNextFrame();
-@@ -354,6 +474,22 @@ bool CVideoInstance::loadNextFrame()
+@@ -354,6 +489,27 @@ bool CVideoInstance::loadNextFrame()
  		SDL_UpdateTexture(textureRGB, nullptr, data[0], linesize[0]);
  		av_freep(&data[0]);
  	}
@@ -4666,6 +4681,11 @@ index 61633fc..37a88b9 100644
 +			pal8ToRgb565(frame, surface);
 +			return true;
 +		}
++		if(format == AV_PIX_FMT_RGB24)
++		{
++			rgb24ToRgb565(frame, surface);
++			return true;
++		}
 +		if(format == AV_PIX_FMT_YUV420P || format == AV_PIX_FMT_YUVA420P)
 +		{
 +			yuv420ToRgb565(frame, surface, frame->color_range == AVCOL_RANGE_JPEG);
@@ -4676,7 +4696,7 @@ index 61633fc..37a88b9 100644
  	if(surface)
  	{
  		// Avoid buffer overflow caused by sws_scale():
-@@ -439,6 +575,11 @@ double FFMpegStream::getCurrentFrameEndTime() const
+@@ -439,6 +595,11 @@ double FFMpegStream::getCurrentFrameEndTime() const
  	return (frame->pts + packet_duration) * av_q2d(formatContext->streams[streamIndex]->time_base);
  }
  
@@ -4688,7 +4708,7 @@ index 61633fc..37a88b9 100644
  double FFMpegStream::getCurrentFrameDuration() const
  {
  #if(LIBAVUTIL_VERSION_MAJOR < 58)
-@@ -628,15 +769,28 @@ std::pair<std::unique_ptr<ui8 []>, si64> CAudioInstance::extractAudio(const Vide
+@@ -628,15 +789,28 @@ std::pair<std::unique_ptr<ui8 []>, si64> CAudioInstance::extractAudio(const Vide
  	int numChannels = codecpar->ch_layout.nb_channels;
  #endif
  
@@ -4719,7 +4739,7 @@ index 61633fc..37a88b9 100644
  
  		SwrContext * swr_ctx = swr_alloc();
  
-@@ -713,14 +867,21 @@ std::pair<std::unique_ptr<ui8 []>, si64> CAudioInstance::extractAudio(const Vide
+@@ -713,14 +887,21 @@ std::pair<std::unique_ptr<ui8 []>, si64> CAudioInstance::extractAudio(const Vide
  		ui32 Subchunk2Size;
  	};
  
@@ -4748,6 +4768,16 @@ index 61633fc..37a88b9 100644
  	auto * wavPtr = reinterpret_cast<ui8*>(&wav);
  
  	auto dat = std::make_pair(std::make_unique<ui8[]>(samples.size() + sizeof(WavHeader)), samples.size() + sizeof(WavHeader));
+@@ -732,6 +913,9 @@ std::pair<std::unique_ptr<ui8 []>, si64> CAudioInstance::extractAudio(const Vide
+ 
+ std::unique_ptr<IVideoInstance> CVideoPlayer::open(const VideoPath & name, float scaleFactor)
+ {
++#ifdef VCMI_AMIGA
++	av_log_set_level(AV_LOG_ERROR); // swscale reports its missing RGB565 fast path for every video
++#endif
+ 	logGlobal->trace("Opening video: %s", name.getOriginalName());
+ 
+ 	auto result = std::make_unique<CVideoInstance>();
 diff --git a/clientsdl2/media/CVideoHandler.h b/clientsdl2/media/CVideoHandler.h
 index d0964ff..c819092 100644
 --- a/clientsdl2/media/CVideoHandler.h
@@ -8323,10 +8353,10 @@ index f9ec28d..2bf646c 100644
  
  /** Constructs the file path for the extracted file. Creates the subfolder hierarchy aswell **/
 diff --git a/lib/filesystem/ResourcePath.cpp b/lib/filesystem/ResourcePath.cpp
-index ee736ca..815789d 100644
+index ee736ca..1c88e26 100644
 --- a/lib/filesystem/ResourcePath.cpp
 +++ b/lib/filesystem/ResourcePath.cpp
-@@ -119,6 +119,7 @@ EResType EResTypeHelper::getTypeFromExtension(std::string extension)
+@@ -119,12 +119,16 @@ EResType EResTypeHelper::getTypeFromExtension(std::string extension)
  		{".MP3",   EResType::SOUND},
  		{".OGG",   EResType::SOUND},
  		{".FLAC",  EResType::SOUND},
@@ -8334,6 +8364,15 @@ index ee736ca..815789d 100644
  		{".SMK",   EResType::VIDEO_LOW_QUALITY},
  		{".BIK",   EResType::VIDEO},
  		{".OGV",   EResType::VIDEO},
+ 		{".WEBM",  EResType::VIDEO},
+ 		{".MPG",   EResType::VIDEO},
+ 		{".MJPG",  EResType::VIDEO},
++#ifdef VCMI_AMIGA
++		{".AVI",   EResType::VIDEO}, // Cinepak conversions of the large videos (port/release/convert-videos.py)
++#endif
+ 		{".ZIP",   EResType::ARCHIVE_ZIP},
+ 		{".LOD",   EResType::ARCHIVE_LOD},
+ 		{".PAC",   EResType::ARCHIVE_LOD},
 diff --git a/lib/network/LocalEventLoop.h b/lib/network/LocalEventLoop.h
 new file mode 100644
 index 0000000..99ddac3

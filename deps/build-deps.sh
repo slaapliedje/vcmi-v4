@@ -184,7 +184,7 @@ build_libsquish() { # DXT decoding for HD Edition assets (VCMI client)
 	done_ libsquish
 }
 
-build_ffmpeg() { # Heroes III videos only: Smacker and Bink, with their audio; no threads, no asm
+build_ffmpeg() { # Heroes III videos: Smacker and Bink with their audio, Cinepak in AVI for converted ones; no threads, no asm
 	local a; a=$(fetch https://ffmpeg.org/releases/ffmpeg-$FFMPEG_V.tar.xz 733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1)
 	local d; d=$(unpack "$a" ffmpeg-$FFMPEG_V)
 	cd "$d"
@@ -195,8 +195,8 @@ build_ffmpeg() { # Heroes III videos only: Smacker and Bink, with their audio; n
 		--disable-programs --disable-doc --disable-network --disable-avdevice --disable-avfilter \
 		--disable-pthreads --disable-w32threads --disable-os2threads --disable-asm --disable-debug \
 		--enable-static --disable-shared --enable-avcodec --enable-avformat --enable-swscale --enable-swresample \
-		--enable-decoder=bink,binkaudio_rdft,binkaudio_dct,smacker,smackaud \
-		--enable-demuxer=bink,smacker \
+		--enable-decoder=bink,binkaudio_rdft,binkaudio_dct,smacker,smackaud,cinepak \
+		--enable-demuxer=bink,smacker,avi \
 		--extra-cflags="$CPU $ILP32 $POSIX -O2 -fomit-frame-pointer" --extra-ldflags="$CPU"
 	make -j"$JOBS"
 	make install
