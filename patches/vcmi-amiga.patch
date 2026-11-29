@@ -4504,6 +4504,262 @@ index 0117025..edee4f9 100644
  public:
  	CSoundHandler();
  	~CSoundHandler();
+diff --git a/clientsdl2/media/CVideoHandler.cpp b/clientsdl2/media/CVideoHandler.cpp
+index 61633fc..37a88b9 100644
+--- a/clientsdl2/media/CVideoHandler.cpp
++++ b/clientsdl2/media/CVideoHandler.cpp
+@@ -26,6 +26,7 @@
+ #include "lib/texts/Languages.h"
+ #include "lib/GameLibrary.h"
+ 
++#include <SDL_endian.h>
+ #include <SDL_render.h>
+ 
+ extern "C" {
+@@ -258,10 +259,18 @@ void CVideoInstance::prepareOutput(float scaleFactor, bool useTextureOutput)
+ 	}
+ 	else
+ 	{
++#ifdef VCMI_AMIGA
++		// the screen is RGB565: decode straight into it, no conversion when blitting
++		surface = SDL_CreateRGBSurfaceWithFormat(0, dimensions.x, dimensions.y, 16, SDL_PIXELFORMAT_RGB565);
++		sws = sws_getContext(getCodecContext()->width, getCodecContext()->height, getCodecContext()->pix_fmt,
++							 dimensions.x, dimensions.y, AV_PIX_FMT_RGB565,
++							 SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
++#else
+ 		surface = CSDL_Ext::newSurface(dimensions);
+ 		sws = sws_getContext(getCodecContext()->width, getCodecContext()->height, getCodecContext()->pix_fmt,
+ 							 dimensions.x, dimensions.y, AV_PIX_FMT_RGB32,
+ 							 SWS_BICUBIC, nullptr, nullptr, nullptr);
++#endif
+ 	}
+ 
+ 	if (sws == nullptr)
+@@ -329,6 +338,117 @@ void FFMpegStream::decodeNextFrame()
+ 	}
+ }
+ 
++#ifdef VCMI_AMIGA
++// swscale has no fast path to big-endian RGB565 and takes its generic float path (over a second
++// per 800x600 frame on the 68080): frames are converted and scaled (nearest neighbour) here with
++// tables instead
++namespace
++{
++struct Rgb565Tables
++{
++	int y[256], rv[256], gu[256], gv[256], bu[256];
++	ui16 r[1024], g[1024], b[1024]; // clamped and packed, indexed by value + 384
++	bool fullRange = false;
++	bool ready = false;
++
++	void init(bool full)
++	{
++		// BT.601, 16.16 fixed point
++		double ys = full ? 1.0 : 255.0 / 219.0;
++		double cs = full ? 1.0 : 255.0 / 224.0;
++		for (int i = 0; i < 256; i++)
++		{
++			double yv = (i - (full ? 0 : 16)) * ys;
++			double c = (i - 128) * cs;
++			y[i] = static_cast<int>(yv * 65536);
++			rv[i] = static_cast<int>(1.402 * c * 65536);
++			gu[i] = static_cast<int>(-0.344136 * c * 65536);
++			gv[i] = static_cast<int>(-0.714136 * c * 65536);
++			bu[i] = static_cast<int>(1.772 * c * 65536);
++		}
++		for (int i = 0; i < 1024; i++)
++		{
++			int v = std::clamp(i - 384, 0, 255);
++			r[i] = (v >> 3) << 11;
++			g[i] = (v >> 2) << 5;
++			b[i] = v >> 3;
++		}
++		fullRange = full;
++		ready = true;
++	}
++};
++
++// source column for each output column, nearest neighbour (identity when the sizes match)
++const std::vector<int> & columnMap(int srcW, int dstW)
++{
++	static std::vector<int> map;
++	static int forSrc = -1, forDst = -1;
++	if (forSrc != srcW || forDst != dstW)
++	{
++		map.resize(dstW);
++		for (int x = 0; x < dstW; x++)
++			map[x] = static_cast<int>((x * 2 + 1) * static_cast<int64_t>(srcW) / (2 * dstW));
++		forSrc = srcW;
++		forDst = dstW;
++	}
++	return map;
++}
++
++int sourceRow(int row, int srcH, int dstH)
++{
++	return static_cast<int>((row * 2 + 1) * static_cast<int64_t>(srcH) / (2 * dstH));
++}
++
++void yuv420ToRgb565(const AVFrame * frame, SDL_Surface * out, bool fullRange)
++{
++	static Rgb565Tables t;
++	if (!t.ready || t.fullRange != fullRange)
++		t.init(fullRange);
++	const int * cols = columnMap(frame->width, out->w).data();
++
++	for (int row = 0; row < out->h; row++)
++	{
++		int srow = sourceRow(row, frame->height, out->h);
++		const ui8 * ys = frame->data[0] + srow * frame->linesize[0];
++		const ui8 * us = frame->data[1] + (srow >> 1) * frame->linesize[1];
++		const ui8 * vs = frame->data[2] + (srow >> 1) * frame->linesize[2];
++		ui16 * d = reinterpret_cast<ui16 *>(static_cast<ui8 *>(out->pixels) + row * out->pitch);
++		for (int col = 0; col < out->w; col++)
++		{
++			int scol = cols[col];
++			int u = us[scol >> 1];
++			int v = vs[scol >> 1];
++			int yv = t.y[ys[scol]];
++			d[col] = t.r[((yv + t.rv[v]) >> 16) + 384]
++				| t.g[((yv + t.gu[u] + t.gv[v]) >> 16) + 384]
++				| t.b[((yv + t.bu[u]) >> 16) + 384];
++		}
++	}
++}
++
++void pal8ToRgb565(const AVFrame * frame, SDL_Surface * out)
++{
++	ui16 lut[256];
++	const auto * pal = reinterpret_cast<const uint32_t *>(frame->data[1]); // native-endian ARGB
++	for (int i = 0; i < 256; i++)
++		lut[i] = ((pal[i] >> 8) & 0xF800) | ((pal[i] >> 5) & 0x07E0) | ((pal[i] >> 3) & 0x001F);
++
++	const int * cols = columnMap(frame->width, out->w).data();
++	for (int row = 0; row < out->h; row++)
++	{
++		const ui8 * s = frame->data[0] + sourceRow(row, frame->height, out->h) * frame->linesize[0];
++		ui16 * d = reinterpret_cast<ui16 *>(static_cast<ui8 *>(out->pixels) + row * out->pitch);
++		if (out->w == frame->width)
++			for (int col = 0; col < out->w; col++)
++				d[col] = lut[s[col]];
++		else
++			for (int col = 0; col < out->w; col++)
++				d[col] = lut[s[cols[col]]];
++	}
++}
++}
++#endif
++
+ bool CVideoInstance::loadNextFrame()
+ {
+ 	decodeNextFrame();
+@@ -354,6 +474,22 @@ bool CVideoInstance::loadNextFrame()
+ 		SDL_UpdateTexture(textureRGB, nullptr, data[0], linesize[0]);
+ 		av_freep(&data[0]);
+ 	}
++#ifdef VCMI_AMIGA
++	if(surface)
++	{
++		auto format = static_cast<AVPixelFormat>(frame->format);
++		if(format == AV_PIX_FMT_PAL8)
++		{
++			pal8ToRgb565(frame, surface);
++			return true;
++		}
++		if(format == AV_PIX_FMT_YUV420P || format == AV_PIX_FMT_YUVA420P)
++		{
++			yuv420ToRgb565(frame, surface, frame->color_range == AVCOL_RANGE_JPEG);
++			return true;
++		}
++	}
++#endif
+ 	if(surface)
+ 	{
+ 		// Avoid buffer overflow caused by sws_scale():
+@@ -439,6 +575,11 @@ double FFMpegStream::getCurrentFrameEndTime() const
+ 	return (frame->pts + packet_duration) * av_q2d(formatContext->streams[streamIndex]->time_base);
+ }
+ 
++double FFMpegStream::getDuration() const
++{
++	return formatContext && formatContext->duration > 0 ? formatContext->duration / static_cast<double>(AV_TIME_BASE) : 0;
++}
++
+ double FFMpegStream::getCurrentFrameDuration() const
+ {
+ #if(LIBAVUTIL_VERSION_MAJOR < 58)
+@@ -628,15 +769,28 @@ std::pair<std::unique_ptr<ui8 []>, si64> CAudioInstance::extractAudio(const Vide
+ 	int numChannels = codecpar->ch_layout.nb_channels;
+ #endif
+ 
++#ifdef VCMI_AMIGA
++	// Arne plays 16-bit samples: convert here, and allocate once (the intro's 160 s as float took
++	// over 100 MB while growing, converted and copied)
++	auto sourceSampleFormat = static_cast<AVSampleFormat>(codecpar->format);
++	bool convertToS16 = sourceSampleFormat != AV_SAMPLE_FMT_S16 && sourceSampleFormat != AV_SAMPLE_FMT_U8;
++	if (getDuration() > 0)
++		samples.reserve(static_cast<size_t>((getDuration() + 1) * codecpar->sample_rate) * numChannels * (convertToS16 ? 2 : formatProperties.sampleSizeBytes));
++	else
++		samples.reserve(44100 * 5);
++#else
++	const bool convertToS16 = false;
+ 	samples.reserve(44100 * 5); // arbitrary 5-second buffer to reduce reallocations
++#endif
+ 
+-	if (formatProperties.isPlanar && numChannels > 1)
++	if ((formatProperties.isPlanar && numChannels > 1) || convertToS16)
+ 	{
+ 		// Format is 'planar', which is not supported by wav / SDL
+ 		// Use swresample part of ffmpeg to deplanarize audio into format supported by wav / SDL
+ 
+ 		auto sourceFormat = static_cast<AVSampleFormat>(codecpar->format);
+-		auto targetFormat = av_get_alt_sample_fmt(sourceFormat, false);
++		auto targetFormat = convertToS16 ? AV_SAMPLE_FMT_S16 : av_get_alt_sample_fmt(sourceFormat, false);
++		formatProperties = getAudioFormatProperties(targetFormat);
+ 
+ 		SwrContext * swr_ctx = swr_alloc();
+ 
+@@ -713,14 +867,21 @@ std::pair<std::unique_ptr<ui8 []>, si64> CAudioInstance::extractAudio(const Vide
+ 		ui32 Subchunk2Size;
+ 	};
+ 
++	// WAV is little-endian; ffmpeg's samples are in native byte order
++	if (SDL_BYTEORDER == SDL_BIG_ENDIAN && formatProperties.sampleSizeBytes > 1)
++		for (size_t i = 0; i + formatProperties.sampleSizeBytes <= samples.size(); i += formatProperties.sampleSizeBytes)
++			std::reverse(samples.begin() + i, samples.begin() + i + formatProperties.sampleSizeBytes);
++
+ 	WavHeader wav;
+-	wav.ChunkSize = samples.size() + sizeof(WavHeader) - 8;
+-	wav.AudioFormat = formatProperties.wavFormatID; // 1 = PCM, 3 = IEEE float
+-	wav.NumOfChan = numChannels;
+-	wav.SamplesPerSec = codecpar->sample_rate;
+-	wav.bytesPerSec = codecpar->sample_rate * formatProperties.sampleSizeBytes;
+-	wav.bitsPerSample = formatProperties.sampleSizeBytes * 8;
+-	wav.Subchunk2Size = samples.size() + sizeof(WavHeader) - 44;
++	wav.ChunkSize = SDL_SwapLE32(samples.size() + sizeof(WavHeader) - 8);
++	wav.Subchunk1Size = SDL_SwapLE32(16);
++	wav.AudioFormat = SDL_SwapLE16(formatProperties.wavFormatID); // 1 = PCM, 3 = IEEE float
++	wav.NumOfChan = SDL_SwapLE16(numChannels);
++	wav.SamplesPerSec = SDL_SwapLE32(codecpar->sample_rate);
++	wav.bytesPerSec = SDL_SwapLE32(codecpar->sample_rate * numChannels * formatProperties.sampleSizeBytes);
++	wav.blockAlign = SDL_SwapLE16(numChannels * formatProperties.sampleSizeBytes);
++	wav.bitsPerSample = SDL_SwapLE16(formatProperties.sampleSizeBytes * 8);
++	wav.Subchunk2Size = SDL_SwapLE32(samples.size() + sizeof(WavHeader) - 44);
+ 	auto * wavPtr = reinterpret_cast<ui8*>(&wav);
+ 
+ 	auto dat = std::make_pair(std::make_unique<ui8[]>(samples.size() + sizeof(WavHeader)), samples.size() + sizeof(WavHeader));
+diff --git a/clientsdl2/media/CVideoHandler.h b/clientsdl2/media/CVideoHandler.h
+index d0964ff..c819092 100644
+--- a/clientsdl2/media/CVideoHandler.h
++++ b/clientsdl2/media/CVideoHandler.h
+@@ -57,6 +57,7 @@ protected:
+ 	const AVFrame * getCurrentFrame() const;
+ 	double getCurrentFrameEndTime() const;
+ 	double getCurrentFrameDuration() const;
++	double getDuration() const; // seconds, 0 if unknown
+ 
+ public:
+ 	virtual ~FFMpegStream();
 diff --git a/clientsdl2/render/CBitmapFont.cpp b/clientsdl2/render/CBitmapFont.cpp
 index 6819b42..3c12cb5 100644
 --- a/clientsdl2/render/CBitmapFont.cpp

@@ -56,7 +56,8 @@ user/cache/VCMI_Client_log.txt.
 
 Known limits
 ------------
-- No videos (the original Bink videos are not supported).
+- The intro video at startup is off: at full screen it plays too slowly. It can be turned on in
+  user/config/settings.json ("video": {"showIntro": true}). The videos inside the game play.
 - No online lobby; hot seat and games against the computer work.
 - Computer players think for several seconds per turn, longer on big maps.
 

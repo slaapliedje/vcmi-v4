@@ -21,6 +21,8 @@ archive explains the rest.
   the core developer recommends.
 - **Sound:** effects and music play on Arne's hardware channels; the music is converted to 16-bit
   PCM AIFF so that it needs no decoding.
+- **Video:** ffmpeg with only the Smacker and Bink decoders; frames are converted to RGB565 (and
+  scaled) with lookup tables, because swscale has no fast path to big-endian RGB565.
 - **System:** dlmalloc instead of newlib's allocator, timers on the E clock, in-process network
   instead of TCP, thread priorities so the AI thinks in the GUI's spare time.
 
@@ -52,7 +54,7 @@ archive explains the rest.
    cmake -S ../vcmi -B build-lib -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
      -DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/amigaos-gcc16.cmake \
      -DCMAKE_PROJECT_INCLUDE=$PWD/cmake/amiga-extras.cmake \
-     -DENABLE_LAUNCHER=OFF -DENABLE_EDITOR=OFF -DENABLE_LOBBY=OFF -DENABLE_VIDEO=OFF \
+     -DENABLE_LAUNCHER=OFF -DENABLE_EDITOR=OFF -DENABLE_LOBBY=OFF \
      -DENABLE_TRANSLATIONS=OFF -DENABLE_MMAI=OFF -DENABLE_DISCORD=OFF -DENABLE_TEST=OFF \
      -DENABLE_STATIC_LIBS=ON
    ninja -C build-lib vcmiclient
