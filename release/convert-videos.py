@@ -8,7 +8,7 @@ second); Cinepak decodes a 640x360 frame in about 14 ms. Each large video become
 video's sound from a WAV of the same name when there is one, without decoding the video's).
 Copy the output into VCMI's "Video" drawer: VCMI then plays these instead of the archive's.
 Small videos (the tavern, the campaign pictures) play fast enough as they are and are left out.
-Encoding Cinepak is slow (about 25 minutes for the intro); the videos are encoded in parallel.
+Encoding Cinepak is slow (about 22 minutes for the intro alone); the videos are encoded in parallel.
 """
 import argparse
 import concurrent.futures

@@ -4,7 +4,7 @@
 
 (set #version "%VERSION%")
 (set #need-program 30000000)  ; program and VCMI's own files, bytes
-(set #need-data 300000000)    ; Heroes III archives and maps
+(set #need-data 300000000)    ; Heroes III archives and maps (converted videos: about 500 MB more)
 (set #need-music 870000000)   ; 57 tracks as 16-bit PCM AIFF
 
 (if (< (/ @installer-version 65536) 43)
@@ -56,12 +56,16 @@
 (if (not (exists (tackon @default-dest "user/config")))
   (makedir (tackon @default-dest "user/config"))
 )
+(set #newsettings 0)
 (if (not (exists (tackon @default-dest "user/config/settings.json")))
+  (
+  (set #newsettings 1)
   (copyfiles
     (prompt "Copying the default settings.")
     (help @copyfiles-help)
     (source "Defaults/settings.json")
     (dest (tackon @default-dest "user/config"))
+  )
   )
 )
 (if (not (exists (tackon #base "VCMI.info")))
@@ -83,7 +87,8 @@
               "(and \"Mp3\" for the music).")
       (help "Copy your installed Heroes III folder to the Amiga first, any way you like (network, "
             "CF or SD card, CD). Or run prepare-data.py on a PC: it makes a folder with the data "
-            "and the music already converted.\n\n"
+            "and the music already converted, and with --videos the large videos converted so that "
+            "they play at full speed.\n\n"
             "The files needed are Data/H3bitmap.lod, Data/H3sprite.lod, Data/Heroes3.snd, "
             "Data/H3ab_bmp.lod and Data/H3ab_spr.lod.\n\n"
             @askdir-help)
@@ -126,6 +131,38 @@
     (pattern "#?.(h3m|h3c|tut)")
     (files)
     (optional "force")
+  )
+)
+
+; ------------------------------------------------------------------ converted videos
+; prepare-data.py --videos on a PC makes a "Video" drawer: the large videos as Cinepak, which the
+; V4 plays at full speed. VCMI plays them instead of the ones in the archives.
+(set #viddir (tackon #src "Video"))
+(set #videos 0)
+(if (= (exists #viddir (noreq)) 2)
+  (foreach #viddir "#?.avi" (set #videos (+ #videos 1)))
+)
+(if (> #videos 0)
+  (
+    (copyfiles
+      (prompt (cat "Copying " #videos " converted videos."))
+      (help @copyfiles-help)
+      (source #viddir)
+      (dest (tackon @default-dest "Video"))
+      (pattern "#?.(avi|wav)")
+      (files)
+      (optional "force")
+    )
+    ; the intro plays at full speed now: turn it on in fresh settings
+    (if #newsettings
+      (copyfiles
+        (prompt "Turning on the intro.")
+        (help @copyfiles-help)
+        (source "Defaults/settings-intro.json")
+        (dest (tackon @default-dest "user/config"))
+        (newname "settings.json")
+      )
+    )
   )
 )
 

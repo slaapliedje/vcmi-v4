@@ -15,10 +15,24 @@ What you need
 - AmigaOS 3.x (tested on CoffinOS r65) with Picasso96 and an 800x600 16-bit screen mode.
 - About 1.2 GB free on a hard disk partition: about 330 MB for the program and the game data,
   and about 870 MB for the music (stored uncompressed: the V4 plays it on its Arne sound chip
-  without decoding).
+  without decoding). About 500 MB more for the converted videos (see below).
 - The Heroes III files: copy the installed game's folder to the Amiga (network, CF/SD card,
   CD). The GOG download is a Windows installer: install it on a PC, or unpack it with
   innoextract, then copy the folder.
+
+
+Which Heroes III files are needed
+---------------------------------
+From the installed game's folder (letter case does not matter):
+
+    Data/H3bitmap.lod  Data/H3sprite.lod  Data/Heroes3.snd     needed (the base game)
+    Data/H3ab_bmp.lod  Data/H3ab_spr.lod                       needed (Armageddon's Blade)
+    Data/H3ab_ahd.snd                                          sounds of the expansions
+    Data/*.vid                                                 the videos (VIDEO.VID, ...)
+    Maps/*.h3m  Maps/*.h3c  Maps/*.tut                         maps, campaigns, tutorial
+    Mp3/*.mp3                                                  the music
+
+Nothing else is used: not the .exe or .dll files, not the manuals.
 
 
 Installing
@@ -33,6 +47,16 @@ To prepare everything on a PC instead (faster for the music), run
 
 from the PC drawer (needs Python 3 and ffmpeg), copy VCMI-data to the Amiga, and give that
 folder to the installer.
+
+The videos: the large ones (the intro, the campaign films, 640x360 and more) are Bink and
+Smacker, which the V4 decodes at only about one frame a second. prepare-data.py can convert them
+to Cinepak, which the V4 plays at full speed:
+
+    python3 prepare-data.py --videos "<Heroes III folder>" VCMI-data
+
+This takes about half an hour on a PC with 24 threads (longer with fewer) and makes a drawer
+"Video" (about 500 MB). The installer copies it and turns the intro on. Without it the small
+videos in the game (the tavern, the campaign pictures) still play; the intro stays off.
 
 To convert the music later on the Amiga, from the VCMI drawer:
 
@@ -56,8 +80,9 @@ user/cache/VCMI_Client_log.txt.
 
 Known limits
 ------------
-- The intro video at startup is off: at full screen it plays too slowly. It can be turned on in
-  user/config/settings.json ("video": {"showIntro": true}). The videos inside the game play.
+- Without the converted videos, the intro at startup is off (it would play at about one frame
+  a second) and the campaign films are slow. Convert them on a PC (see Installing). The intro
+  is turned on or off in user/config/settings.json ("video": {"showIntro": true}).
 - No online lobby; hot seat and games against the computer work.
 - Computer players think for several seconds per turn, longer on big maps.
 

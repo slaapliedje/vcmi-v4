@@ -35,7 +35,13 @@ sed -e "s/%VERSION%/$VERSION/" -e "s|%SOURCEURL%|$SOURCEURL|" "$PORT/release/Rea
 cp "$R/ReadMe.txt" "$R/VCMI/ReadMe.txt"
 sed "s/%VERSION%/$VERSION/" "$PORT/release/Install-VCMI" > "$R/Install-VCMI"
 cp "$PORT/release/defaults/settings.json" "$R/Defaults/settings.json"
-cp "$PORT/release/prepare-data.py" "$R/PC/prepare-data.py"
+python3 - "$R/Defaults/settings.json" "$R/Defaults/settings-intro.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+s.setdefault("video", {})["showIntro"] = True
+json.dump(s, open(sys.argv[2], "w"), indent="\t")
+PY
+cp "$PORT/release/prepare-data.py" "$PORT/release/convert-videos.py" "$PORT/release/slim-vid.py" "$R/PC/"
 
 # licences
 L=$R/VCMI/licenses
