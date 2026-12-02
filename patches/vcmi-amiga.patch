@@ -2564,7 +2564,7 @@ index 7f250c4..bf2ddf7 100644
  				{
  					std::string colorText = match[1].str();
 diff --git a/clientapp/EntryPoint.cpp b/clientapp/EntryPoint.cpp
-index 649f416..6064e19 100644
+index 649f416..96c0099 100644
 --- a/clientapp/EntryPoint.cpp
 +++ b/clientapp/EntryPoint.cpp
 @@ -45,6 +45,73 @@
@@ -2662,7 +2662,17 @@ index 649f416..6064e19 100644
  
  #ifdef VCMI_ANDROID
  #ifdef VCMI_SDL3
-@@ -263,8 +337,10 @@ int main(int argc, char * argv[])
+@@ -242,6 +316,9 @@ int main(int argc, char * argv[])
+ 	};
+ 
+ 	CConsoleHandler console(callbackFunction);
++#ifdef VCMI_AMIGA
++	if(vcmiConsole())
++#endif
+ 	console.start();
+ 
+ 	CBasicLogConfigurator logConfigurator(logPath, &console);
+@@ -263,8 +340,10 @@ int main(int argc, char * argv[])
  	auto library = std::make_unique<GameLibrary>();
  	try
  	{
@@ -2673,7 +2683,7 @@ index 649f416..6064e19 100644
  	}
  	catch (const DataLoadingException & e)
  	{
-@@ -337,9 +413,11 @@ int main(int argc, char * argv[])
+@@ -337,9 +416,11 @@ int main(int argc, char * argv[])
  				handleFatalError("Heroes III: Restoration of Erathia (including HD Edition) data files are not supported!", false);
  
  			ENGINE = std::make_unique<GameEngine>();
@@ -2685,7 +2695,7 @@ index 649f416..6064e19 100644
  
  		if (ENGINE)
  			ENGINE->setEngineUser(GAME.get());
-@@ -379,14 +457,18 @@ int main(int argc, char * argv[])
+@@ -379,14 +460,18 @@ int main(int argc, char * argv[])
  		{
  			pomtime.getDiff();
  			ENGINE->initAudio();
@@ -2704,7 +2714,7 @@ index 649f416..6064e19 100644
  		}
  
  		logGlobal->info("Initialization of VCMI (together): %d ms", total.getDiff());
-@@ -400,6 +482,7 @@ int main(int argc, char * argv[])
+@@ -400,6 +485,7 @@ int main(int argc, char * argv[])
  			session["testmap"].String() = vm["testmap"].as<std::string>();
  			session["onlyai"].Bool() = true;
  			GAME->server().debugStartTest(session["testmap"].String(), false);
@@ -2712,7 +2722,7 @@ index 649f416..6064e19 100644
  		}
  		else if(vm.count("testsave"))
  		{
-@@ -493,7 +576,13 @@ int main(int argc, char * argv[])
+@@ -493,7 +579,13 @@ int main(int argc, char * argv[])
  		};
  
  		auto onExit = vstd::makeScopeGuard(cleanupEngine);
@@ -2726,7 +2736,7 @@ index 649f416..6064e19 100644
  	}
  	catch (const GameShutdownException &)
  	{
-@@ -508,6 +597,10 @@ void handleFatalError(const std::string & message, bool terminate)
+@@ -508,6 +600,10 @@ void handleFatalError(const std::string & message, bool terminate)
  {
  	logGlobal->error("FATAL ERROR ENCOUNTERED, VCMI WILL NOW TERMINATE");
  	logGlobal->error("Reason: %s", message);
@@ -8020,7 +8030,7 @@ index 9eb5d61..5856841 100644
  
  	texts/TextOperations.h
 diff --git a/lib/CThreadHelper.cpp b/lib/CThreadHelper.cpp
-index d32e53b..0e9139b 100644
+index d32e53b..5369825 100644
 --- a/lib/CThreadHelper.cpp
 +++ b/lib/CThreadHelper.cpp
 @@ -14,6 +14,10 @@
@@ -8042,7 +8052,7 @@ index d32e53b..0e9139b 100644
  
  static thread_local std::string threadNameForLogging;
  
-@@ -96,9 +101,53 @@ void setThreadName(const std::string &name)
+@@ -96,9 +101,59 @@ void setThreadName(const std::string &name)
  	pthread_setname_np(pthread_self(), name.c_str());
  #elif defined(VCMI_HAIKU)
  	rename_thread(find_thread(NULL), name.c_str());
@@ -8060,6 +8070,12 @@ index d32e53b..0e9139b 100644
 +{
 +	static const bool on = [](){ char value[8]; return GetVar(const_cast<STRPTR>("VCMI_STATS"), reinterpret_cast<STRPTR>(value), sizeof(value), 0) >= 0; }();
 +	return on;
++}
++
++bool vcmiConsole()
++{
++	char value[8];
++	return GetVar(const_cast<STRPTR>("VCMI_CONSOLE"), reinterpret_cast<STRPTR>(value), sizeof(value), 0) >= 0;
 +}
 +
 +static bool backgroundPriorityOff()
@@ -8097,10 +8113,10 @@ index d32e53b..0e9139b 100644
 +}
 +#endif
 diff --git a/lib/CThreadHelper.h b/lib/CThreadHelper.h
-index 2a38a4d..3d39b73 100644
+index 2a38a4d..885a7f4 100644
 --- a/lib/CThreadHelper.h
 +++ b/lib/CThreadHelper.h
-@@ -31,3 +31,21 @@ public:
+@@ -31,3 +31,25 @@ public:
  		setThreadName({});
  	}
  };
@@ -8108,6 +8124,10 @@ index 2a38a4d..3d39b73 100644
 +#ifdef VCMI_AMIGA
 +/// true when the DOS variable VCMI_STATS is set: frame, battle and network statistics in the log
 +bool DLL_LINKAGE vcmiStats();
++/// true when the DOS variable VCMI_CONSOLE is set: a thread reads console commands from the
++/// shell's input. Off by default: nothing uses it in normal play, and on ApolloOS R10 a thread
++/// reading Input() while another thread seeks in a file hangs both.
++bool DLL_LINKAGE vcmiConsole();
 +/// Lowers the calling thread one step below the GUI while it lives: an AI thinking at the GUI's
 +/// priority takes whole scheduler slices from animations (one CPU, round-robin)
 +class DLL_LINKAGE ScopedBackgroundPriority : boost::noncopyable
@@ -8352,6 +8372,109 @@ index f9ec28d..2bf646c 100644
  };
  
  /** Constructs the file path for the extracted file. Creates the subfolder hierarchy aswell **/
+diff --git a/lib/filesystem/CFileInputStream.cpp b/lib/filesystem/CFileInputStream.cpp
+index 94e9be0..20ee2f2 100644
+--- a/lib/filesystem/CFileInputStream.cpp
++++ b/lib/filesystem/CFileInputStream.cpp
+@@ -24,13 +24,69 @@ CFileInputStream::CFileInputStream(const boost::filesystem::path & file, si64 st
+ 	if (dataSize == 0)
+ 	{
+ 		fileStream.seekg(0, std::ios::end);
+-		dataSize = tell();
++		dataSize = static_cast<si64>(fileStream.tellg()) - dataStart;
+ 	}
+ 
+ 	fileStream.seekg(dataStart, std::ios::beg);
+ }
+ 
+ 
++#ifdef VCMI_AMIGA
++si64 CFileInputStream::read(ui8 * data, si64 size)
++{
++	si64 toRead = std::min(dataSize - pos, size);
++	if(toRead <= 0)
++		return 0;
++	si64 done = 0;
++	if(pos >= bufferPos && pos < bufferPos + bufferLen)
++	{
++		si64 n = std::min(toRead, bufferPos + bufferLen - pos);
++		std::memcpy(data, buffer.data() + (pos - bufferPos), n);
++		done = n;
++		pos += n;
++	}
++	si64 remaining = toRead - done;
++	if(remaining == 0)
++		return done;
++	fileStream.clear();
++	fileStream.seekg(dataStart + pos);
++	if(remaining >= bufferSize)
++	{
++		// large reads go straight to the caller
++		fileStream.read(reinterpret_cast<char *>(data + done), remaining);
++		si64 got = fileStream.gcount();
++		pos += got;
++		return done + got;
++	}
++	if(buffer.empty())
++		buffer.resize(bufferSize);
++	fileStream.read(reinterpret_cast<char *>(buffer.data()), std::min(bufferSize, dataSize - pos));
++	bufferPos = pos;
++	bufferLen = fileStream.gcount();
++	si64 n = std::min(remaining, bufferLen);
++	std::memcpy(data + done, buffer.data(), n);
++	pos += n;
++	return done + n;
++}
++
++si64 CFileInputStream::seek(si64 position)
++{
++	pos = std::clamp<si64>(position, 0, dataSize);
++	return pos;
++}
++
++si64 CFileInputStream::tell()
++{
++	return pos;
++}
++
++si64 CFileInputStream::skip(si64 delta)
++{
++	si64 origin = pos;
++	pos = std::clamp<si64>(pos + std::min(dataSize - pos, delta), 0, dataSize);
++	return pos - origin;
++}
++#else
+ si64 CFileInputStream::read(ui8 * data, si64 size)
+ {
+ 	si64 origin = tell();
+@@ -60,6 +116,8 @@ si64 CFileInputStream::skip(si64 delta)
+ 	return tell() - origin;
+ }
+ 
++#endif
++
+ si64 CFileInputStream::getSize()
+ {
+ 	return dataSize;
+diff --git a/lib/filesystem/CFileInputStream.h b/lib/filesystem/CFileInputStream.h
+index e191f82..4932553 100644
+--- a/lib/filesystem/CFileInputStream.h
++++ b/lib/filesystem/CFileInputStream.h
+@@ -73,4 +73,14 @@ private:
+ 
+ 	/** Native c++ input file stream object. */
+ 	std::fstream fileStream;
++#ifdef VCMI_AMIGA
++	// Own read buffer: archive indexes are read a few bytes at a time with tell/seek in between,
++	// and through std::filebuf every one of those became a DOS Seek and a refill (slow on SFS,
++	// about 6 ms each on ApolloOS). Here seek/tell only move pos; DOS sees one read per 32 KB.
++	static constexpr si64 bufferSize = 32 * 1024;
++	std::vector<ui8> buffer;
++	si64 bufferPos = 0; // stream position of buffer[0]
++	si64 bufferLen = 0;
++	si64 pos = 0;
++#endif
+ };
 diff --git a/lib/filesystem/ResourcePath.cpp b/lib/filesystem/ResourcePath.cpp
 index ee736ca..1c88e26 100644
 --- a/lib/filesystem/ResourcePath.cpp
