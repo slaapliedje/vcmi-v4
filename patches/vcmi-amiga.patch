@@ -2522,6 +2522,22 @@ index cf56537..ee64f69 100644
  	std::vector<ui8> rgb;
  	rgb.reserve(3);
  	if(std::regex_search(text, match, expr))
+diff --git a/client/render/hdEdition/DdsFormat.h b/client/render/hdEdition/DdsFormat.h
+index fee1af8..bdd3573 100644
+--- a/client/render/hdEdition/DdsFormat.h
++++ b/client/render/hdEdition/DdsFormat.h
+@@ -65,7 +65,11 @@ class DdsFormat
+ 		std::shared_ptr<std::vector<uint8_t>> rgba;
+ 	};
+ 
++#ifdef VCMI_AMIGA
++	const size_t DDS_CACHE_MEMORY_CAP = 48 * 1024 * 1024; // 512 MB machine: three 2048x2048 sheets
++#else
+ 	const size_t DDS_CACHE_MEMORY_CAP = 256 * 1024 * 1024; // MB
++#endif
+ 	size_t currentDDSMemory = 0;
+ 
+ 	std::list<std::string> lruList; // front = most recent
 diff --git a/client/widgets/CComponent.cpp b/client/widgets/CComponent.cpp
 index 451ccf2..d3fb90b 100644
 --- a/client/widgets/CComponent.cpp
@@ -2749,10 +2765,10 @@ index 649f416..96c0099 100644
  
 diff --git a/clientsdl2/AmigaBench.cpp b/clientsdl2/AmigaBench.cpp
 new file mode 100644
-index 0000000..4d97705
+index 0000000..8265738
 --- /dev/null
 +++ b/clientsdl2/AmigaBench.cpp
-@@ -0,0 +1,353 @@
+@@ -0,0 +1,360 @@
 +/*
 + * AmigaBench.cpp, part of VCMI engine
 + *
@@ -2775,6 +2791,7 @@ index 0000000..4d97705
 +#include "CPlayerInterface.h"
 +#include "PlayerLocalState.h"
 +#include "gui/WindowHandler.h"
++#include "render/IScreenHandler.h"
 +#include "lib/callback/CCallback.h"
 +#include "lib/CCreatureHandler.h"
 +#include "lib/mapObjects/CGCreature.h"
@@ -3037,6 +3054,12 @@ index 0000000..4d97705
 +		}
 +		else if(cmd == "hover")
 +			hover();
++		else if(cmd == "shot")
++		{
++			// PNG of the screen surface in user/extracted/screenshots
++			std::scoped_lock interfaceLock(ENGINE->interfaceMutex);
++			ENGINE->screenHandler().screenShot();
++		}
 +		else if(cmd == "dismiss")
 +		{
 +			// random game events (another player's news, for example) open message boxes at any time
