@@ -68,11 +68,14 @@ Playing
 Start VCMI from its icon. From a Shell, change to the VCMI drawer first (cd), then run VCMI: it
 finds its files in the current drawer.
 
-The game opens its own 800x600 screen. The first start takes about a minute (VCMI reads and
-checks all of its data); a new game takes another 20 seconds or so to set up.
+The game opens its own 800x600 screen. Starting takes about 45 seconds (VCMI reads and checks
+all of its data); a new game takes another 20 seconds or so to set up.
 
 The keys are VCMI's: see https://vcmi.eu. F4 switches to a window, which is very slow on the
 V4: press F4 again to go back to the full screen.
+
+VCMI's console commands (typed into the Shell it was started from) are off; to use them, run
+"SetEnv VCMI_CONSOLE 1" before starting VCMI.
 
 Settings and saved games are in the drawer "user". If something goes wrong, the log is
 user/cache/VCMI_Client_log.txt.
