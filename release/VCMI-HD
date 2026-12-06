@@ -1,0 +1,5 @@
+; VCMI-HD: starts VCMI in HD mode (1280x1024, the Heroes III HD Edition's 2x art; slower).
+; Started from its icon by IconX, in the VCMI drawer. Set makes a local variable: only this start sees it.
+Set VCMI_HD 1
+VCMI
+UnSet VCMI_HD

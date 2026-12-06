@@ -41,6 +41,7 @@ s = json.load(open(sys.argv[1]))
 s.setdefault("video", {})["showIntro"] = True
 json.dump(s, open(sys.argv[2], "w"), indent="\t")
 PY
+cp "$PORT/release/VCMI-HD" "$R/VCMI/VCMI-HD"
 cp "$PORT/release/prepare-data.py" "$PORT/release/convert-videos.py" "$PORT/release/slim-vid.py" "$R/PC/"
 
 # licences
@@ -65,6 +66,7 @@ sed -n '1,/^\*\//p' "$D/dlmalloc/malloc.c" | head -12 > "$L/dlmalloc.txt"
 
 # icons: VCMI's own logo (GPL, from the VCMI repository)
 $MKICON tool "$ICON" "$R/VCMI/VCMI.info" --stack 65536 > /dev/null
+$MKICON project "$ICON" "$R/VCMI/VCMI-HD.info" --tool C:IconX --stack 65536 > /dev/null
 $MKICON drawer "$ICON" "$R/VCMI.info" > /dev/null
 $MKICON drawer "$ICON" "$R/Defaults/VCMI.info" > /dev/null
 $MKICON drawer "$ICON" "$OUT/VCMI-V4.info" > /dev/null

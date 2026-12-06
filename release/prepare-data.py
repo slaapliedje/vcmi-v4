@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prepare Heroes of Might and Magic III data for VCMI on the Apollo Vampire V4, on a PC.
 
-    python3 prepare-data.py HOMM3_FOLDER OUTPUT_FOLDER [--no-music] [--videos] [-j JOBS]
+    python3 prepare-data.py HOMM3_FOLDER OUTPUT_FOLDER [--no-music] [--videos] [--hd HD_FOLDER] [-j JOBS]
 
 HOMM3_FOLDER is an installed copy of the game (Shadow of the Dragon or Complete, e.g. from GOG).
 OUTPUT_FOLDER receives what VCMI needs, ready to copy to the Amiga:
@@ -12,6 +12,8 @@ OUTPUT_FOLDER receives what VCMI needs, ready to copy to the Amiga:
     Video/  with --videos: the large videos converted to Cinepak (NAME.avi, sound as NAME.wav),
             which the V4 plays at full speed; the original Bink and Smacker ones at 640x360 and
             more play at about one frame a second. Encoding is slow: about half an hour with 24 threads.
+With --hd, HD_FOLDER (the "data" folder of the Steam HD Edition) gives its 2x art for the optional HD
+mode (about 380 MB: Data/*_x2.pak, Data/flags, Data/spriteFlagsInfo.txt).
 The music and the videos need ffmpeg (https://ffmpeg.org) on the PATH; without it, use --no-music
 and let the installer on the Amiga convert the MP3 files instead (slower).
 The video archives (.vid) are copied without the videos never played on the V4: the Smacker
@@ -55,6 +57,8 @@ def main():
     ap.add_argument("output", type=Path)
     ap.add_argument("--no-music", action="store_true", help="copy no music (convert it on the Amiga)")
     ap.add_argument("--videos", action="store_true", help="convert the large videos to Cinepak (slow)")
+    ap.add_argument("--hd", type=Path, metavar="HD_FOLDER",
+                    help="data folder of the Steam HD Edition: copy its 2x art for the HD mode")
     ap.add_argument("-j", "--jobs", type=int, help="videos encoded at a time (default: all cores)")
     a = ap.parse_args()
     sys.stdout.reconfigure(line_buffering=True)  # in order with the converters' output
@@ -81,6 +85,25 @@ def main():
     for v in vids:
         subprocess.run([sys.executable, str(HERE / "slim-vid.py"), str(v), str(a.output / "Data" / v.name)]
                        + ([str(video)] if a.videos else []), check=True)
+    if a.hd:
+        out = a.output / "Data"
+        paks = 0
+        loc = find_dir(a.hd, "LOC")
+        roots = [a.hd] + ([d for d in sorted(loc.iterdir()) if d.is_dir() and d.name.upper() == "EN"] if loc else [])
+        for root in roots:
+            for f in sorted(root.iterdir()):
+                if f.is_file() and f.name.lower().endswith("_x2.pak"):
+                    shutil.copy2(f, out / f.name)
+                    paks += 1
+        info = a.hd / "spriteFlagsInfo.txt"
+        if info.is_file():
+            shutil.copy2(info, out / info.name)
+        flags = find_dir(a.hd, "flags")
+        if flags:
+            copy_files(flags, out / "flags", {".png"})
+        if not paks:
+            sys.exit(f"no *_x2.pak files in {a.hd}: --hd needs the HD Edition's data folder")
+        print(f"HD art: {paks} archives (2x)")
     maps = find_dir(a.homm3, "Maps")
     if maps:
         print(f"Maps: {copy_files(maps, a.output / 'Maps', {'.h3m', '.h3c', '.tut'})} maps, campaigns and the tutorial")

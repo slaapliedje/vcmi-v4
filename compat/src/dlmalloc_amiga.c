@@ -39,13 +39,46 @@ static void mark_pages(struct piece *p, int on)
 			page_map[pg >> 5] &= ~(1UL << (pg & 31));
 }
 
+/* An AllocMem that fails is written to RAM:vcmi-allocfail.txt (size, free and largest block), as a
+ * NULL from malloc deep inside a library is otherwise silent. dos.library calls under the malloc
+ * lock: acceptable only on this rare path. */
+#include <proto/dos.h>
+static char *put_num(char *d, ULONG v)
+{
+	char t[12]; int n = 0;
+	do { t[n++] = (char)('0' + v % 10); v /= 10; } while (v);
+	while (n) *d++ = t[--n];
+	return d;
+}
+static char *put_str(char *d, const char *s) { while (*s) *d++ = *s++; return d; }
+static void mmap_failed(ULONG total)
+{
+	/* no printf: it may allocate, and the malloc lock is held here */
+	char line[96], *d = line;
+	d = put_str(d, "AllocMem "); d = put_num(d, total);
+	d = put_str(d, " failed: free "); d = put_num(d, AvailMem(MEMF_ANY));
+	d = put_str(d, " largest "); d = put_num(d, AvailMem(MEMF_ANY | MEMF_LARGEST));
+	*d++ = '\n';
+	int n = (int)(d - line);
+	BPTR f = Open((CONST_STRPTR)"RAM:vcmi-allocfail.txt", MODE_READWRITE);
+	if (f)
+	{
+		Seek(f, 0, OFFSET_END);
+		Write(f, line, n);
+		Close(f);
+	}
+}
+
 /* the header also keeps two pieces from looking contiguous, so dlmalloc never merges them */
 static void *amiga_mmap(size_t size)
 {
 	ULONG total = size + sizeof(struct piece);
 	struct piece *p = AllocMem(total, MEMF_ANY);
 	if (!p)
+	{
+		mmap_failed(total);
 		return (void *)~(size_t)0;
+	}
 	p->size = total;
 	p->prev = NULL;
 	p->next = pieces;

@@ -21,10 +21,24 @@ archive explains the rest.
   the core developer recommends.
 - **Sound:** effects and music play on Arne's hardware channels; the music is converted to 16-bit
   PCM AIFF so that it needs no decoding.
-- **Video:** ffmpeg with only the Smacker and Bink decoders; frames are converted to RGB565 (and
+- **Video:** ffmpeg with the Smacker, Bink and Cinepak decoders; the large videos can be converted to
+  Cinepak on a PC (`release/convert-videos.py`), which the V4 plays at full speed. Frames are converted to RGB565 (and
   scaled) with lookup tables, because swscale has no fast path to big-endian RGB565.
 - **System:** dlmalloc instead of newlib's allocator, timers on the E clock, in-process network
   instead of TCP, thread priorities so the AI thinks in the GUI's spare time.
+
+- **Startup:** file streams have their own 32 KB read buffer, because seek/tell through
+  `std::filebuf` became a DOS call for every field of the archive indexes. The console thread
+  starts only when `VCMI_CONSOLE` is set.
+
+## HD mode (experimental, not in a release yet)
+
+`VCMI_HD` draws VCMI with the 2x art of the 2015 HD Edition (your own copy) at 1600x1280 and shows
+it at 1280x1024, 50 Hz. Measured on a V4: menu about 10 FPS, adventure map 3 to 10 FPS, and at the
+start of a battle it runs out of memory (512 MB) and crashes. Normal 800x600 play is not affected.
+
+ApolloOS: the hang while loading the archives is worked around, but a later start still stopped
+after the screen opened. Not confirmed working.
 
 ## Layout
 

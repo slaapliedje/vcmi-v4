@@ -162,7 +162,7 @@ index f8e6069..c5f47df 100644
  		else
  		{
 diff --git a/client/GameEngine.cpp b/client/GameEngine.cpp
-index 210b7cd..aac12ee 100644
+index 210b7cd..96eb123 100644
 --- a/client/GameEngine.cpp
 +++ b/client/GameEngine.cpp
 @@ -8,6 +8,7 @@
@@ -184,7 +184,60 @@ index 210b7cd..aac12ee 100644
  #include "GameEngineUser.h"
  #include "battle/BattleInterface.h"
  
-@@ -113,8 +118,17 @@ void GameEngine::fakeMouseMove()
+@@ -57,6 +62,14 @@ ObjectConstruction::~ObjectConstruction()
+ 	ENGINE->captureChildren = !ENGINE->createdObj.empty();
+ }
+ 
++#ifdef VCMI_AMIGA
++#include <exec/memory.h>
++#include <proto/exec.h>
++#define AMIGA_STEP(name) logGlobal->info("startup step done: %s, free %u largest %u", name, (unsigned)AvailMem(MEMF_ANY), (unsigned)AvailMem(MEMF_ANY | MEMF_LARGEST))
++#else
++#define AMIGA_STEP(name)
++#endif
++
+ GameEngine::GameEngine()
+ 	: captureChildren(false)
+ 	, fakeStatusBar(std::make_shared<EmptyStatusBar>())
+@@ -64,14 +77,22 @@ GameEngine::GameEngine()
+ 	inGuiThread = true;
+ 
+ 	eventDispatcherInstance = std::make_unique<EventDispatcher>();
++	AMIGA_STEP("eventDispatcherInstance");
+ 	windowHandlerInstance = std::make_unique<WindowHandler>();
++	AMIGA_STEP("windowHandlerInstance");
+ 	screenHandlerInstance = std::make_unique<ScreenHandler>();
++	AMIGA_STEP("screenHandlerInstance");
+ 	renderHandlerInstance = std::make_unique<RenderHandler>();
++	AMIGA_STEP("renderHandlerInstance");
+ 	shortcutsHandlerInstance = std::make_unique<ShortcutHandler>();
++	AMIGA_STEP("shortcutsHandlerInstance");
+ 	inputHandlerInstance = std::make_unique<InputHandler>(); // Must be after windowHandlerInstance and shortcutsHandlerInstance
++	AMIGA_STEP("inputHandlerInstance");
+ 	framerateManagerInstance = std::make_unique<FramerateManager>(settings["video"]["targetfps"].Integer());
++	AMIGA_STEP("framerateManagerInstance");
+ 
+ 	discordInstance = std::make_unique<Discord>();
++	AMIGA_STEP("discordInstance");
+ 
+ #ifndef ENABLE_VIDEO
+ 	videoPlayerInstance = std::make_unique<CEmptyVideoPlayer>();
+@@ -80,11 +101,14 @@ GameEngine::GameEngine()
+ 		videoPlayerInstance = std::make_unique<CEmptyVideoPlayer>();
+ 	else
+ 		videoPlayerInstance = std::make_unique<CVideoPlayer>();
++	AMIGA_STEP("videoPlayer");
+ #endif
+ 
+ 	cursorHandlerInstance = std::make_unique<CursorHandler>();
++	AMIGA_STEP("cursorHandlerInstance");
+ 
+ 	asyncTasks = std::make_unique<AsyncRunner>();
++	AMIGA_STEP("asyncTasks");
+ }
+ 
+ void GameEngine::initAudio()
+@@ -113,8 +137,17 @@ void GameEngine::fakeMouseMove()
  	});
  }
  
@@ -202,7 +255,7 @@ index 210b7cd..aac12ee 100644
  	for (;;)
  	{
  		input().fetchEvents();
-@@ -135,20 +149,114 @@ void GameEngine::fakeMouseMove()
+@@ -135,20 +168,114 @@ void GameEngine::fakeMouseMove()
  		lastFrameRendered = now;
  		updateFrame();
  		screenHandlerInstance->presentScreenTexture();
@@ -317,7 +370,7 @@ index 210b7cd..aac12ee 100644
  
  	// before the redraw, so that a window that was only covered can reclaim its layer
  	screenHandlerInstance->clearReleasedLayers();
-@@ -157,8 +265,10 @@ void GameEngine::updateFrame()
+@@ -157,8 +284,10 @@ void GameEngine::updateFrame()
  
  	if (settings["video"]["performanceOverlay"]["show"].Bool())
  		drawPerformanceOverlay();
@@ -328,7 +381,7 @@ index 210b7cd..aac12ee 100644
  
  	windows().onFrameRendered();
  	ENGINE->cursor().update();
-@@ -166,6 +276,9 @@ void GameEngine::updateFrame()
+@@ -166,6 +295,9 @@ void GameEngine::updateFrame()
  
  GameEngine::~GameEngine()
  {
@@ -2580,10 +2633,21 @@ index 7f250c4..bf2ddf7 100644
  				{
  					std::string colorText = match[1].str();
 diff --git a/clientapp/EntryPoint.cpp b/clientapp/EntryPoint.cpp
-index 649f416..96c0099 100644
+index 649f416..ebc2475 100644
 --- a/clientapp/EntryPoint.cpp
 +++ b/clientapp/EntryPoint.cpp
-@@ -45,6 +45,73 @@
+@@ -11,6 +11,10 @@
+ // EntryPoint.cpp : Defines the entry point for the console application.
+ 
+ #include "StdInc.h"
++#ifdef VCMI_AMIGA
++#include <exec/memory.h>
++#include <proto/exec.h>
++#endif
+ #include "../Global.h"
+ #include <vstd/DateUtils.h>
+ 
+@@ -45,6 +49,73 @@
  #include "../lib/VCMIDirs.h"
  
  #include <boost/program_options.hpp>
@@ -2657,7 +2721,7 @@ index 649f416..96c0099 100644
  #include <vstd/StringUtils.h>
  
  #ifdef VCMI_SDL3
-@@ -89,6 +156,7 @@ static void init(GameLibrary & library)
+@@ -89,6 +160,7 @@ static void init(GameLibrary & library)
  	{
  		CStopWatch tmh;
  		library.initializeLibrary();
@@ -2665,7 +2729,7 @@ index 649f416..96c0099 100644
  		logGlobal->info("Initializing VCMI_Lib: %d ms", tmh.getDiff());
  	}
  	catch (const DataLoadingException & e)
-@@ -149,6 +217,12 @@ int main(int argc, char * argv[])
+@@ -149,6 +221,12 @@ int main(int argc, char * argv[])
  	// entry point is provided by VCMI, so SDL has to be told that it already ran
  	SDL_SetMainReady();
  #endif
@@ -2678,7 +2742,7 @@ index 649f416..96c0099 100644
  
  #ifdef VCMI_ANDROID
  #ifdef VCMI_SDL3
-@@ -242,6 +316,9 @@ int main(int argc, char * argv[])
+@@ -242,6 +320,9 @@ int main(int argc, char * argv[])
  	};
  
  	CConsoleHandler console(callbackFunction);
@@ -2688,7 +2752,7 @@ index 649f416..96c0099 100644
  	console.start();
  
  	CBasicLogConfigurator logConfigurator(logPath, &console);
-@@ -263,8 +340,10 @@ int main(int argc, char * argv[])
+@@ -263,8 +344,10 @@ int main(int argc, char * argv[])
  	auto library = std::make_unique<GameLibrary>();
  	try
  	{
@@ -2699,19 +2763,35 @@ index 649f416..96c0099 100644
  	}
  	catch (const DataLoadingException & e)
  	{
-@@ -337,9 +416,11 @@ int main(int argc, char * argv[])
+@@ -314,6 +397,9 @@ int main(int argc, char * argv[])
+ 
+ 	// Initialize logging based on settings
+ 	logConfigurator.configure();
++#ifdef VCMI_AMIGA
++	logGlobal->info("memory after logger: free %u largest %u", (unsigned)AvailMem(MEMF_ANY), (unsigned)AvailMem(MEMF_ANY | MEMF_LARGEST));
++#endif
+ 	logGlobal->debug("settings = %s", settings.toJsonNode().toString());
+ 
+ 	try
+@@ -337,9 +423,17 @@ int main(int argc, char * argv[])
  				handleFatalError("Heroes III: Restoration of Erathia (including HD Edition) data files are not supported!", false);
  
  			ENGINE = std::make_unique<GameEngine>();
 +			VCMI_HEAP_CHECK("startup: GameEngine (SDL, window)");
  		}
  
++#ifdef VCMI_AMIGA
++		logGlobal->info("startup step: GameInstance");
++#endif
  		GAME = std::make_unique<GameInstance>();
++#ifdef VCMI_AMIGA
++		logGlobal->info("startup step done: GameInstance, free %u largest %u", (unsigned)AvailMem(MEMF_ANY), (unsigned)AvailMem(MEMF_ANY | MEMF_LARGEST));
++#endif
 +		VCMI_HEAP_CHECK("startup: GameInstance");
  
  		if (ENGINE)
  			ENGINE->setEngineUser(GAME.get());
-@@ -379,14 +460,18 @@ int main(int argc, char * argv[])
+@@ -379,14 +473,18 @@ int main(int argc, char * argv[])
  		{
  			pomtime.getDiff();
  			ENGINE->initAudio();
@@ -2730,7 +2810,7 @@ index 649f416..96c0099 100644
  		}
  
  		logGlobal->info("Initialization of VCMI (together): %d ms", total.getDiff());
-@@ -400,6 +485,7 @@ int main(int argc, char * argv[])
+@@ -400,6 +498,7 @@ int main(int argc, char * argv[])
  			session["testmap"].String() = vm["testmap"].as<std::string>();
  			session["onlyai"].Bool() = true;
  			GAME->server().debugStartTest(session["testmap"].String(), false);
@@ -2738,7 +2818,7 @@ index 649f416..96c0099 100644
  		}
  		else if(vm.count("testsave"))
  		{
-@@ -493,7 +579,13 @@ int main(int argc, char * argv[])
+@@ -493,7 +592,13 @@ int main(int argc, char * argv[])
  		};
  
  		auto onExit = vstd::makeScopeGuard(cleanupEngine);
@@ -2752,7 +2832,7 @@ index 649f416..96c0099 100644
  	}
  	catch (const GameShutdownException &)
  	{
-@@ -508,6 +600,10 @@ void handleFatalError(const std::string & message, bool terminate)
+@@ -508,6 +613,10 @@ void handleFatalError(const std::string & message, bool terminate)
  {
  	logGlobal->error("FATAL ERROR ENCOUNTERED, VCMI WILL NOW TERMINATE");
  	logGlobal->error("Reason: %s", message);
@@ -5739,7 +5819,7 @@ index 7ed01ce..8bc21de 100644
  	std::recursive_mutex animationLayoutMutex;
  	std::mutex imageCacheMutex;
 diff --git a/clientsdl2/render/SDLImage.cpp b/clientsdl2/render/SDLImage.cpp
-index fd60c12..2368681 100644
+index fd60c12..be5b0c4 100644
 --- a/clientsdl2/render/SDLImage.cpp
 +++ b/clientsdl2/render/SDLImage.cpp
 @@ -13,6 +13,7 @@
@@ -5843,7 +5923,19 @@ index fd60c12..2368681 100644
  	margins = optimizer.getResultDimensions().topLeft();
  	fullSize = optimizer.getResultDimensions().dimensions();
  }
-@@ -520,9 +572,73 @@ void SDLImageShared::savePalette()
+@@ -248,6 +300,11 @@ std::shared_ptr<const ISharedImage> SDLImageShared::scaleInteger(int factor, SDL
+ 		algorithm = EScalingAlgorithm::XBRZ_OPAQUE;
+ 	else
+ 		algorithm = EScalingAlgorithm::XBRZ_ALPHA;
++#ifdef VCMI_AMIGA
++	// HD mode: art the HD Edition lacks (water, lava, rivers, VCMI's own) is doubled, not smoothed:
++	// xBRZ took about 85 ms an image on the 68080 (two minutes more at startup)
++	algorithm = EScalingAlgorithm::NEAREST;
++#endif
+ 
+ 	auto result = SDLImageShared::createScaled(this, factor, algorithm);
+ 
+@@ -520,9 +577,73 @@ void SDLImageShared::savePalette()
  	SDL_SetPaletteColors(originalPalette, surf->format->palette->colors, 0, surf->format->palette->ncolors);
  }
  
@@ -6458,10 +6550,10 @@ index daeafc9..b3013e5 100644
  	void drawLine(SDL_Surface * sur, const Point & from, const Point & dest, const SDL_Color & color1, const SDL_Color & color2, int width);
 diff --git a/clientsdl2/render/SagaDisplay.cpp b/clientsdl2/render/SagaDisplay.cpp
 new file mode 100644
-index 0000000..8daac85
+index 0000000..ef802bf
 --- /dev/null
 +++ b/clientsdl2/render/SagaDisplay.cpp
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,361 @@
 +/*
 + * SagaDisplay.cpp, part of VCMI engine
 + *
@@ -6531,6 +6623,7 @@ index 0000000..8daac85
 +std::array<Buffer, bufferCount> buffers;
 +int back = 0;
 +bool running = false;
++bool scaled = false; ///< HD mode: frames shrunk from the game's own surface
 +uint32_t screenPointer = 0; ///< the screen's own bitmap, shown again at shutdown
 +uint16_t displayMode = 0; ///< GFXMODE of the game's screen: written with every frame (see present)
 +const void * gameScreen = nullptr; ///< the Intuition screen that was in front at init
@@ -6598,6 +6691,7 @@ index 0000000..8daac85
 +
 +bool init(int w, int h)
 +{
++	scaled = false;
 +#ifdef SAGA_DISPLAY
 +	if(running || std::getenv("VCMI_NOSAGAFLIP") || !sagaPresent())
 +		return false;
@@ -6673,6 +6767,7 @@ index 0000000..8daac85
 +	if(!running)
 +		return;
 +	running = false;
++	scaled = false;
 +#ifdef SAGA_DISPLAY
 +	if(gameScreenInFront())
 +		reg32(0xDFF1EC) = screenPointer;
@@ -6689,19 +6784,64 @@ index 0000000..8daac85
 +	gameScreen = nullptr;
 +}
 +
++bool initScaled(int w, int h)
++{
++	if(!init(w, h))
++		return false;
++	scaled = true;
++	return true;
++}
++
 +bool active()
 +{
-+	return running;
++	return running && !scaled;
 +}
 +
 +int bufferRotation()
 +{
-+	return running ? static_cast<int>(buffers.size()) : 0;
++	return active() ? static_cast<int>(buffers.size()) : 0;
 +}
 +
 +SDL_Surface * backSurface()
 +{
-+	return running ? buffers[back].surface : nullptr;
++	return active() ? buffers[back].surface : nullptr;
++}
++
++void presentScaled(const SDL_Surface * src)
++{
++	if(!running || !scaled)
++		return;
++	// 5:4 nearest: of every 5 source pixels (and rows) the first 4 are kept, so a 2x image is shown at
++	// 1.6x. Four pixels are two long words; the source groups are 10 bytes apart (the 080 reads
++	// unaligned long words at full speed)
++	SDL_Surface * dst = buffers[back].surface;
++	const int groups = dst->w / 4;
++	for(int y = 0; y < dst->h; ++y)
++	{
++		const uint8_t * s = static_cast<const uint8_t *>(src->pixels) + static_cast<size_t>(y + y / 4) * src->pitch;
++		uint32_t * d = reinterpret_cast<uint32_t *>(static_cast<uint8_t *>(dst->pixels) + static_cast<size_t>(y) * dst->pitch);
++#if defined(SAGA_DISPLAY)
++		// measured: 10.9 ms a frame, as fast as a plain copy of the same bytes (C: 20.9 ms)
++		long n = groups - 1;
++		__asm__ volatile(
++			"1:	movel %0@+,%1@+\n"
++			"	movel %0@+,%1@+\n"
++			"	addql #2,%0\n"
++			"	dbra %2,1b\n"
++			: "+a"(s), "+a"(d), "+d"(n) : : "cc", "memory");
++#else
++		for(int g = groups; g > 0; --g, s += 10, d += 2)
++		{
++			uint32_t a;
++			uint32_t b;
++			std::memcpy(&a, s, 4);
++			std::memcpy(&b, s + 4, 4);
++			d[0] = a;
++			d[1] = b;
++		}
++#endif
++	}
++	present();
 +}
 +
 +void waitForFrame()
@@ -6777,10 +6917,10 @@ index 0000000..8daac85
 +}
 diff --git a/clientsdl2/render/SagaDisplay.h b/clientsdl2/render/SagaDisplay.h
 new file mode 100644
-index 0000000..6fd595e
+index 0000000..099c217
 --- /dev/null
 +++ b/clientsdl2/render/SagaDisplay.h
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,54 @@
 +/*
 + * SagaDisplay.h, part of VCMI engine
 + *
@@ -6806,8 +6946,14 @@ index 0000000..6fd595e
 +/// Call with the fullscreen screen open and in front. False if this is no V4, the display mode is not
 +/// RGB565 at w x h, or VCMI_NOSAGAFLIP is set
 +bool init(int w, int h);
++/// HD mode: the game draws a frame of w*5/4 x h*5/4 into its own surface; presentScaled shrinks it to
++/// w x h into the display buffers. active() stays false (the game's surface keeps its contents)
++bool initScaled(int w, int h);
++/// Shrinks src (RGB565, exactly 5/4 of the display in both directions) into the back buffer and shows it
++void presentScaled(const SDL_Surface * src);
 +/// Before the screen closes: gives the display back to the screen's own bitmap
 +void shutdown();
++/// true while frames are drawn straight into rotating display buffers (not in HD mode)
 +bool active();
 +/// number of buffers in rotation (0 while inactive): a buffer drawn now is drawn again that many frames later
 +int bufferRotation();
@@ -7082,10 +7228,10 @@ index 1451174..9719637 100644
  };
  
 diff --git a/clientsdl2/render/ScreenHandler.cpp b/clientsdl2/render/ScreenHandler.cpp
-index 3573e6f..fab9265 100644
+index 3573e6f..b1c85d1 100644
 --- a/clientsdl2/render/ScreenHandler.cpp
 +++ b/clientsdl2/render/ScreenHandler.cpp
-@@ -23,6 +23,7 @@
+@@ -23,10 +23,12 @@
  #include "gui/WindowHandler.h"
  #include "Canvas.h"
  #include "SDLImage.h"
@@ -7093,7 +7239,56 @@ index 3573e6f..fab9265 100644
  
  #include "lib/CConfigHandler.h"
  #include "lib/constants/StringConstants.h"
-@@ -433,21 +434,20 @@ void ScreenHandler::selectDownscalingFilter()
+ #include "lib/VCMIDirs.h"
++#include "lib/CThreadHelper.h"
+ #include "lib/texts/MetaString.h"
+ #include "lib/texts/TextOperations.h"
+ 
+@@ -98,6 +100,10 @@ int ScreenHandler::getInterfaceScalingPercentage() const
+ 	auto [minimalScaling, maximalScaling] = getSupportedScalingRange();
+ 
+ 	int userScaling = settings["video"]["resolution"]["scaling"].Integer();
++#ifdef VCMI_AMIGA
++	if(vcmiHd())
++		userScaling = 160; // 1280x1024 shows an 800x640 game; drawn at 2x (1600x1280), shrunk by 4/5
++#endif
+ 
+ 	if (userScaling == 0) // autodetection
+ 	{
+@@ -189,6 +195,10 @@ Point ScreenHandler::getPreferredWindowResolution() const
+ 			return Point(bounds.w, bounds.h);
+ 	}
+ 
++#ifdef VCMI_AMIGA
++	if(vcmiHd())
++		return hdResolution;
++#endif
+ 	const JsonNode & video = settings["video"];
+ 	int width = video["resolution"]["width"].Integer();
+ 	int height = video["resolution"]["height"].Integer();
+@@ -219,6 +229,10 @@ EWindowMode ScreenHandler::getPreferredWindowMode() const
+ 	// On Android / ios game will always render to screen size
+ 	return EWindowMode::FULLSCREEN_BORDERLESS_WINDOWED;
+ #else
++#ifdef VCMI_AMIGA
++	if(vcmiHd())
++		return EWindowMode::FULLSCREEN_EXCLUSIVE;
++#endif
+ 	const JsonNode & video = settings["video"];
+ 	bool fullscreen = video["fullscreen"].Bool();
+ 	bool realFullscreen = settings["video"]["realFullscreen"].Bool();
+@@ -393,6 +407,10 @@ EUpscalingFilter ScreenHandler::loadUpscalingFilter() const
+ 		{"xbrz4rcas", EUpscalingFilter::XBRZ_4_RCAS }
+ 	};
+ 
++#ifdef VCMI_AMIGA
++	if(vcmiHd())
++		return EUpscalingFilter::XBRZ_2; // scaling factor 2: the HD Edition's x2 art is used
++#endif
+ 	auto filterName = settings["video"]["upscalingFilter"].String();
+ 	auto filter = upscalingFilterTypes.count(filterName) ? upscalingFilterTypes.at(filterName) : EUpscalingFilter::AUTO;
+ 
+@@ -433,21 +451,20 @@ void ScreenHandler::selectDownscalingFilter()
  
  void ScreenHandler::initializeScreenBuffers()
  {
@@ -7115,13 +7310,13 @@ index 3573e6f..fab9265 100644
  	auto logicalSize = getPreferredLogicalResolution() * getScalingFactor();
  	SDL_RenderSetLogicalSize(mainRenderer, logicalSize.x, logicalSize.y);
  
-+	if(useSagaDisplay(logicalSize) || useWindowSurfaceAsScreen(logicalSize))
++	if(useSagaScaled(logicalSize) || useSagaDisplay(logicalSize) || useWindowSurfaceAsScreen(logicalSize))
 +		return;
 +
  	screen = SDL_CreateRGBSurface(0, logicalSize.x, logicalSize.y, 32, rmask, gmask, bmask, amask);
  	if(nullptr == screen)
  	{
-@@ -469,11 +469,106 @@ void ScreenHandler::initializeScreenBuffers()
+@@ -469,11 +486,134 @@ void ScreenHandler::initializeScreenBuffers()
  	clearScreen();
  }
  
@@ -7153,6 +7348,34 @@ index 3573e6f..fab9265 100644
 +	SDL_SetSurfaceBlendMode(screen, SDL_BLENDMODE_NONE);
 +	clearScreen();
 +	logGlobal->info("Drawing into the window surface, %dx%d %s", logicalSize.x, logicalSize.y, SDL_GetPixelFormatName(format));
++	return true;
++}
++
++bool ScreenHandler::useSagaScaled(const Point & logicalSize)
++{
++	// HD mode: the game draws 5/4 of the display size into its own RGB565 surface, which is shrunk into
++	// SAGA display buffers (no SDL scaling, which took seconds per frame)
++	SDL_RendererInfo info;
++	if(SDL_GetRendererInfo(mainRenderer, &info) != 0 || !(info.flags & SDL_RENDERER_SOFTWARE))
++		return false;
++	if(settings["video"]["cursor"].String() != "hardware" || !(SDL_GetWindowFlags(mainWindow) & SDL_WINDOW_FULLSCREEN))
++		return false;
++	Point output;
++	SDL_GetRendererOutputSize(mainRenderer, &output.x, &output.y);
++	if(output.x % 4 || output.x * 5 != logicalSize.x * 4 || output.y * 5 != logicalSize.y * 4)
++		return false;
++	if(!SagaDisplay::initScaled(output.x, output.y))
++		return false;
++	screen = SDL_CreateRGBSurfaceWithFormat(0, logicalSize.x, logicalSize.y, 16, SDL_PIXELFORMAT_RGB565);
++	if(!screen)
++	{
++		SagaDisplay::shutdown();
++		return false;
++	}
++	SDL_SetSurfaceBlendMode(screen, SDL_BLENDMODE_NONE);
++	SDL_FillRect(screen, nullptr, 0);
++	screenIsSagaScaled = true;
++	logGlobal->info("SAGA display: HD, %dx%d drawn, shown at %dx%d", logicalSize.x, logicalSize.y, output.x, output.y);
 +	return true;
 +}
 +
@@ -7228,7 +7451,18 @@ index 3573e6f..fab9265 100644
  	return SDL_CreateWindow(GameConstants::VCMI_PROJECT_NAME_VERSIONED, positionFlags, positionFlags, dimensions.x, dimensions.y, flags);
  }
  
-@@ -636,10 +731,19 @@ int ScreenHandler::getPreferredRenderingDriver() const
+@@ -550,6 +690,10 @@ bool ScreenHandler::onScreenResize(bool keepWindowResolution)
+ 
+ void ScreenHandler::validateSettings()
+ {
++#ifdef VCMI_AMIGA
++	if(vcmiHd())
++		return; // HD mode overrides the resolution without writing it to the settings
++#endif
+ #ifndef VCMI_MOBILE
+ 	{
+ 		int displayIndex = settings["video"]["displayIndex"].Integer();
+@@ -636,10 +780,24 @@ int ScreenHandler::getPreferredRenderingDriver() const
  
  void ScreenHandler::destroyScreenBuffers()
  {
@@ -7237,6 +7471,11 @@ index 3573e6f..fab9265 100644
 +		SagaDisplay::shutdown(); // owns the surfaces
 +		screen = nullptr;
 +		screenIsSaga = false;
++	}
++	if(screenIsSagaScaled)
++	{
++		SagaDisplay::shutdown();
++		screenIsSagaScaled = false; // screen is ours: freed below
 +	}
 +
  	if(nullptr != screen)
@@ -7249,7 +7488,7 @@ index 3573e6f..fab9265 100644
  	}
  
  	if(nullptr != screenTexture)
-@@ -694,11 +798,47 @@ Canvas ScreenHandler::getLayerCanvas(GpuRenderLayer)
+@@ -694,11 +852,49 @@ Canvas ScreenHandler::getLayerCanvas(GpuRenderLayer)
  
  Canvas ScreenHandler::createOffscreenCanvas(const Point & size) const
  {
@@ -7272,6 +7511,8 @@ index 3573e6f..fab9265 100644
  
  void ScreenHandler::updateScreenTexture()
  {
++	if(screenIsSagaScaled)
++		return; // shrunk to the display by presentScreenTexture
 +	if(screenIsSaga)
 +	{
 +		if(sagaCheck && !ENGINE->windows().wasLastRedrawTotal() && --sagaCheckCountdown <= 0)
@@ -7297,7 +7538,7 @@ index 3573e6f..fab9265 100644
  	if(colorScheme == ColorScheme::NONE)
  	{
  		SDL_UpdateTexture(screenTexture, nullptr, screen->pixels, screen->pitch);
-@@ -714,9 +854,89 @@ void ScreenHandler::updateScreenTexture()
+@@ -714,9 +910,96 @@ void ScreenHandler::updateScreenTexture()
  	SDL_FreeSurface(screenScheme);
  }
  
@@ -7343,6 +7584,13 @@ index 3573e6f..fab9265 100644
  void ScreenHandler::presentScreenTexture()
  {
 -	SDL_RenderClear(mainRenderer);
++	if(screenIsSagaScaled)
++	{
++		SagaDisplay::waitForFrame();
++		std::scoped_lock interfaceLock(ENGINE->interfaceMutex);
++		SagaDisplay::presentScaled(screen);
++		return;
++	}
 +	if(screenIsSaga)
 +	{
 +		// at most one frame per display refresh; the wait holds no lock, so the network thread runs meanwhile
@@ -7389,10 +7637,10 @@ index 3573e6f..fab9265 100644
  	ENGINE->cursor().render();
  	SDL_RenderPresent(mainRenderer);
 diff --git a/clientsdl2/render/ScreenHandler.h b/clientsdl2/render/ScreenHandler.h
-index 2fef928..17211fc 100644
+index 2fef928..1c985f7 100644
 --- a/clientsdl2/render/ScreenHandler.h
 +++ b/clientsdl2/render/ScreenHandler.h
-@@ -50,6 +50,21 @@ class ScreenHandler final : public IScreenHandler
+@@ -50,6 +50,24 @@ class ScreenHandler final : public IScreenHandler
  	SDL_Window * mainWindow = nullptr;
  	SDL_Texture * screenTexture = nullptr;
  	SDL_Surface * screen = nullptr;
@@ -7400,6 +7648,9 @@ index 2fef928..17211fc 100644
 +	bool screenIsWindowSurface = false;
 +	/// screen is a SAGA display buffer (Apollo V4): frames are shown by pointer, drawn whole each time
 +	bool screenIsSaga = false;
++	/// HD mode (VCMI_HD): screen is our own surface, 5/4 of the display, shrunk into SAGA display buffers
++	bool screenIsSagaScaled = false;
++	static constexpr Point hdResolution = Point(1280, 1024);
 +	/// frames still to be drawn whole, so that every buffer shows the last change
 +	int sagaCatchUp = 0;
 +	bool sagaFullRedraw = false; ///< VCMI_SAGA_REDRAW=full: every frame drawn whole
@@ -7414,12 +7665,13 @@ index 2fef928..17211fc 100644
  
  	EUpscalingFilter upscalingFilter = EUpscalingFilter::AUTO;
  	ColorScheme colorScheme = ColorScheme::NONE;
-@@ -71,6 +86,10 @@ class ScreenHandler final : public IScreenHandler
+@@ -71,6 +89,11 @@ class ScreenHandler final : public IScreenHandler
  
  	/// Creates SDL window with specified parameters
  	SDL_Window * createWindowImpl(Point dimensions, int flags, bool center);
 +	/// Makes screen the window surface if that needs no conversion or scaling, see screenIsWindowSurface
 +	bool useWindowSurfaceAsScreen(const Point & logicalSize);
++	bool useSagaScaled(const Point & logicalSize);
 +	bool useSagaDisplay(const Point & logicalSize);
 +	void presentWindowSurface();
  
@@ -8053,7 +8305,7 @@ index 9eb5d61..5856841 100644
  
  	texts/TextOperations.h
 diff --git a/lib/CThreadHelper.cpp b/lib/CThreadHelper.cpp
-index d32e53b..5369825 100644
+index d32e53b..3fc7c53 100644
 --- a/lib/CThreadHelper.cpp
 +++ b/lib/CThreadHelper.cpp
 @@ -14,6 +14,10 @@
@@ -8075,7 +8327,7 @@ index d32e53b..5369825 100644
  
  static thread_local std::string threadNameForLogging;
  
-@@ -96,9 +101,59 @@ void setThreadName(const std::string &name)
+@@ -96,9 +101,65 @@ void setThreadName(const std::string &name)
  	pthread_setname_np(pthread_self(), name.c_str());
  #elif defined(VCMI_HAIKU)
  	rename_thread(find_thread(NULL), name.c_str());
@@ -8092,6 +8344,12 @@ index d32e53b..5369825 100644
 +bool vcmiStats()
 +{
 +	static const bool on = [](){ char value[8]; return GetVar(const_cast<STRPTR>("VCMI_STATS"), reinterpret_cast<STRPTR>(value), sizeof(value), 0) >= 0; }();
++	return on;
++}
++
++bool vcmiHd()
++{
++	static const bool on = [](){ char value[8]; return GetVar(const_cast<STRPTR>("VCMI_HD"), reinterpret_cast<STRPTR>(value), sizeof(value), 0) >= 0; }();
 +	return on;
 +}
 +
@@ -8136,10 +8394,10 @@ index d32e53b..5369825 100644
 +}
 +#endif
 diff --git a/lib/CThreadHelper.h b/lib/CThreadHelper.h
-index 2a38a4d..885a7f4 100644
+index 2a38a4d..acc2005 100644
 --- a/lib/CThreadHelper.h
 +++ b/lib/CThreadHelper.h
-@@ -31,3 +31,25 @@ public:
+@@ -31,3 +31,27 @@ public:
  		setThreadName({});
  	}
  };
@@ -8151,6 +8409,8 @@ index 2a38a4d..885a7f4 100644
 +/// shell's input. Off by default: nothing uses it in normal play, and on ApolloOS R10 a thread
 +/// reading Input() while another thread seeks in a file hangs both.
 +bool DLL_LINKAGE vcmiConsole();
++/// true when the DOS variable VCMI_HD is set: 1280x1024 with the HD Edition's 2x art (see ScreenHandler)
++bool DLL_LINKAGE vcmiHd();
 +/// Lowers the calling thread one step below the GUI while it lives: an AI thinking at the GUI's
 +/// priority takes whole scheduler slices from animations (one CPU, round-robin)
 +class DLL_LINKAGE ScopedBackgroundPriority : boost::noncopyable

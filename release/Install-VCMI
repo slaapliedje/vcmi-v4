@@ -113,6 +113,37 @@
   )
 )
 
+; the HD Edition's 2x art, for the optional HD mode (VCMI-HD icon)
+(if (= (exists (tackon #data "bitmap_DXT_com_x2.pak") (noreq)) 1)
+  (
+    (copyfiles
+      (prompt "Copying the HD art (about 380 MB).")
+      (help @copyfiles-help)
+      (source #data)
+      (dest (tackon @default-dest "Data"))
+      (pattern "#?_x2.pak")
+      (files)
+      (optional "force")
+    )
+    (if (= (exists (tackon #data "spriteFlagsInfo.txt") (noreq)) 1)
+      (copyfiles
+        (prompt "Copying the HD flag data.")
+        (help @copyfiles-help)
+        (source (tackon #data "spriteFlagsInfo.txt"))
+        (dest (tackon @default-dest "Data"))
+      )
+    )
+    (if (= (exists (tackon #data "flags") (noreq)) 2)
+      (copyfiles
+        (prompt "Copying the HD flags.")
+        (help @copyfiles-help)
+        (source (tackon #data "flags"))
+        (dest (tackon (tackon @default-dest "Data") "flags"))
+        (all)
+      )
+    )
+  )
+)
 (copyfiles
   (prompt "Copying the Heroes III data and videos.")
   (help @copyfiles-help)
