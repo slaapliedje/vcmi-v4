@@ -1,0 +1,15 @@
+; Switch the V4SA to CoffinOS at the next boot, the way ApolloBoot's menu does, then reboot.
+; Run it detached:  Run >NIL: <NIL: Execute RAM:to-coffinos
+; The blank line after each Execute is needed: BOOT:ab-mount-tdev has no final newline, and
+; CoffinOS's Execute glues its last "Endif" onto the next line (the flags are then silently skipped).
+; Check the flags before the reboot step if in doubt (port/tools/v4/rdbread on CoffinOS).
+FailAt 21
+SetEnv BUTTON 2
+Execute BOOT:ab-startos-var
+
+Execute BOOT:ab-mount-tdev
+
+Execute BOOT:ab-setbootflags
+
+BOOT:C/ApolloMap >NIL: BOOT:Devs/Kickstarts/Coffin.ROM FORCE
+BOOT:C/Reboot >NIL:

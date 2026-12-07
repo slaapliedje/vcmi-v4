@@ -20,6 +20,8 @@
 !/tools/v4/
 /tools/v4/*
 !/tools/v4/*.c
+!/tools/v4/to-apolloos
+!/tools/v4/to-coffinos
 !/tools/sdltest/
 /tools/sdltest/*
 !/tools/sdltest/*.c

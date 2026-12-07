@@ -1003,10 +1003,33 @@ index 669114bf..d2fa499c 100644
  
      depth = SDL_BYTESPERPIXEL(mode->format) * 8;
 diff --git a/src/video/amigaos3/SDL_os3window.c b/src/video/amigaos3/SDL_os3window.c
-index 0094ada3..d4c6dbb2 100644
+index 0094ada3..6cd6d151 100644
 --- a/src/video/amigaos3/SDL_os3window.c
 +++ b/src/video/amigaos3/SDL_os3window.c
-@@ -146,6 +146,15 @@ static void OS3_CloseWindowAndScreen(OS3_WindowData *data)
+@@ -49,7 +49,7 @@ ULONG OS3_FindRTGMode(int want_w, int want_h, int want_depth)
+ {
+     ULONG nextid;
+     ULONG best_id = INVALID_ID;
+-    ULONG best_w = 0xFFFFFFFF, best_h = 0xFFFFFFFF;
++    ULONG best_w = 0xFFFFFFFF, best_h = 0xFFFFFFFF, best_bpp = 0xFFFFFFFF;
+ 
+     nextid = NextDisplayInfo(INVALID_ID);
+     while (nextid != INVALID_ID) {
+@@ -80,10 +80,11 @@ ULONG OS3_FindRTGMode(int want_w, int want_h, int want_depth)
+ 
+         if (is_rtg && (int)w >= want_w && (int)h >= want_h &&
+             (int)bpp >= want_depth) {
+-            /* Prefer smallest mode that fits */
+-            if (w < best_w || (w == best_w && h < best_h)) {
++            /* Prefer the smallest mode that fits, then the smallest depth (the one asked for) */
++            if (w < best_w || (w == best_w && (h < best_h || (h == best_h && bpp < best_bpp)))) {
+                 best_w = w;
+                 best_h = h;
++                best_bpp = bpp;
+                 best_id = nextid;
+             }
+         }
+@@ -146,6 +147,15 @@ static void OS3_CloseWindowAndScreen(OS3_WindowData *data)
      data->is_fullscreen = 0;
  }
  
@@ -1022,7 +1045,7 @@ index 0094ada3..d4c6dbb2 100644
  /* --- Internal: open a custom screen + borderless window --- */
  static int OS3_OpenScreen(OS3_WindowData *data, int w, int h,
                            ULONG modeid, int depth)
-@@ -229,7 +238,7 @@ static int OS3_OpenFullscreen(OS3_WindowData *data, int w, int h)
+@@ -229,9 +239,15 @@ static int OS3_OpenFullscreen(OS3_WindowData *data, int w, int h)
      modeid = BestCModeIDTags(
          CYBRBIDTG_NominalWidth,  w,
          CYBRBIDTG_NominalHeight, h,
@@ -1030,8 +1053,25 @@ index 0094ada3..d4c6dbb2 100644
 +        CYBRBIDTG_Depth,         (ULONG)OS3_RequestedDepth(),
          TAG_DONE
      );
++    if (modeid == INVALID_ID) {
++        /* BestCModeIDTags can fail although the mode exists: ApolloOS's cybergraphics.library
++           51.3 (2020 build) returns INVALID_ID for 800x600x16 (fixed upstream 2026-10).
++           Walk the modes ourselves before settling for a smaller screen. */
++        modeid = OS3_FindRTGMode(w, h, OS3_RequestedDepth());
++    }
      if (modeid == INVALID_ID) {
-@@ -249,7 +258,7 @@ static int OS3_OpenFullscreen(OS3_WindowData *data, int w, int h)
+         modeid = BestCModeIDTags(
+             CYBRBIDTG_NominalWidth,  640,
+@@ -240,16 +256,11 @@ static int OS3_OpenFullscreen(OS3_WindowData *data, int w, int h)
+             TAG_DONE
+         );
+     }
+-    if (modeid == INVALID_ID) {
+-        /* P96/SAGA fallback: BestCModeIDTags may fail without
+-           cybergraphics.library. Walk modes manually. */
+-        modeid = OS3_FindRTGMode(w, h, 16);
+-    }
+     if (modeid == INVALID_ID) {
          return SDL_SetError("OS3: no suitable RTG fullscreen mode found");
      }
  
@@ -1040,7 +1080,7 @@ index 0094ada3..d4c6dbb2 100644
  }
  
  /* --- Internal: open a windowed window on WB or custom screen --- */
-@@ -359,7 +368,7 @@ static int OS3_OpenWindowed(OS3_WindowData *data, SDL_Window *window)
+@@ -359,9 +370,13 @@ static int OS3_OpenWindowed(OS3_WindowData *data, SDL_Window *window)
          modeid = BestCModeIDTags(
              CYBRBIDTG_NominalWidth,  scrw,
              CYBRBIDTG_NominalHeight, scrh,
@@ -1048,8 +1088,22 @@ index 0094ada3..d4c6dbb2 100644
 +            CYBRBIDTG_Depth,         (ULONG)OS3_RequestedDepth(),
              TAG_DONE
          );
++        if (modeid == INVALID_ID) {
++            /* see OS3_OpenFullscreen: walk the modes before settling for 640x480 */
++            modeid = OS3_FindRTGMode(scrw, scrh, OS3_RequestedDepth());
++        }
          if (modeid == INVALID_ID) {
-@@ -378,7 +387,7 @@ static int OS3_OpenWindowed(OS3_WindowData *data, SDL_Window *window)
+             modeid = BestCModeIDTags(
+                 CYBRBIDTG_NominalWidth,  640,
+@@ -370,15 +385,11 @@ static int OS3_OpenWindowed(OS3_WindowData *data, SDL_Window *window)
+                 TAG_DONE
+             );
+         }
+-        if (modeid == INVALID_ID) {
+-            /* P96/SAGA fallback */
+-            modeid = OS3_FindRTGMode(scrw, scrh, 16);
+-        }
+         if (modeid == INVALID_ID) {
              return SDL_SetError("OS3: no RTG mode found for windowed");
          }
  
@@ -1058,7 +1112,7 @@ index 0094ada3..d4c6dbb2 100644
      }
      return 0;
  }
-@@ -501,8 +510,18 @@ void OS3_DestroyWindow(_THIS, SDL_Window *window)
+@@ -501,8 +512,18 @@ void OS3_DestroyWindow(_THIS, SDL_Window *window)
      /* Destroy framebuffer surface first */
      OS3_DestroyWindowFramebuffer(_this, window);
  
