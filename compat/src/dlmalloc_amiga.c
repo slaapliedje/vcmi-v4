@@ -21,7 +21,7 @@ struct piece
 {
 	struct piece *next, *prev;
 	ULONG size;  /* bytes passed to AllocMem */
-	ULONG pad;   /* keeps the payload 8-byte aligned */
+	ULONG arena; /* 1: carved from the arena (never given back alone); also keeps 8-byte alignment */
 };
 
 static struct piece *pieces; /* changed only under dlmalloc's lock */
@@ -69,15 +69,89 @@ static void mmap_failed(ULONG total)
 	}
 }
 
+/* The arena: one large AllocMem taken at the first allocation, before the program opens screens or
+ * loads anything, from which the pieces are carved. Reason: on ApolloOS R10, opening an 800x600
+ * screen left fast memory in pieces (366 MB free, largest block 614 KB), so later 1 MB AllocMem
+ * calls failed and VCMI stalled. With the arena, the program's memory never depends on how the
+ * system's free memory is split. Off unless the DOS variable VCMI_ARENA is set: on CoffinOS memory
+ * didn't fragment and the arena measured no gain (2026-12-06, core 12846). "auto" = the largest
+ * free block minus ARENA_HEADROOM (left for the system: screens, libraries, buffers), at most
+ * ARENA_MAX; a number = that many MB. When the arena is used up, pieces come from AllocMem. */
+#define ARENA_HEADROOM (64UL * 1024 * 1024)
+#define ARENA_MAX (448UL * 1024 * 1024)
+#define ARENA_MIN (32UL * 1024 * 1024)
+static char *arena_base, *arena_next, *arena_end;
+static ULONG arena_size;
+static int arena_tried;
+
+/* VCMI_ARENA: unset or 0 = off (the default; CoffinOS doesn't fragment), "auto" = the largest free
+   block minus ARENA_HEADROOM (at most ARENA_MAX), a number = that many MB.
+   Returns -1 for off, -2 for auto, else MB */
+static long arena_setting(void)
+{
+	/* GetVar only when dos.library is open: the first malloc can come from a startup constructor */
+	extern struct DosLibrary *DOSBase;
+	char buf[16];
+	if (!DOSBase || GetVar((CONST_STRPTR)"VCMI_ARENA", (STRPTR)buf, sizeof(buf), 0) <= 0)
+		return -1;
+	if ((buf[0] | 0x20) == 'a')
+		return -2;
+	long v = 0;
+	for (const char *c = buf; *c >= '0' && *c <= '9'; c++)
+		v = v * 10 + (*c - '0');
+	return v > 0 ? v : -1;
+}
+
+static void arena_init(void)
+{
+	arena_tried = 1;
+	long mb = arena_setting();
+	ULONG want;
+	if (mb == -1)
+		return;
+	if (mb > 0)
+		want = (ULONG)mb * 1024 * 1024;
+	else
+	{
+		ULONG largest = AvailMem(MEMF_ANY | MEMF_LARGEST);
+		if (largest < ARENA_HEADROOM + ARENA_MIN)
+			return;
+		want = largest - ARENA_HEADROOM;
+		if (want > ARENA_MAX)
+			want = ARENA_MAX;
+	}
+	want &= ~4095UL;
+	arena_base = AllocMem(want, MEMF_ANY);
+	if (!arena_base)
+		return;
+	arena_size = want;
+	arena_next = arena_base;
+	arena_end = arena_base + want;
+}
+
 /* the header also keeps two pieces from looking contiguous, so dlmalloc never merges them */
 static void *amiga_mmap(size_t size)
 {
-	ULONG total = size + sizeof(struct piece);
-	struct piece *p = AllocMem(total, MEMF_ANY);
-	if (!p)
+	ULONG total = (size + sizeof(struct piece) + 15) & ~15UL;
+	struct piece *p = NULL;
+	if (!arena_tried)
+		arena_init();
+	if (arena_base && (ULONG)(arena_end - arena_next) >= total)
 	{
-		mmap_failed(total);
-		return (void *)~(size_t)0;
+		p = (struct piece *)arena_next;
+		arena_next += total;
+		p->arena = 1;
+	}
+	else
+	{
+		total = size + sizeof(struct piece);
+		p = AllocMem(total, MEMF_ANY);
+		if (!p)
+		{
+			mmap_failed(total);
+			return (void *)~(size_t)0;
+		}
+		p->arena = 0;
 	}
 	p->size = total;
 	p->prev = NULL;
@@ -94,10 +168,10 @@ static void *amiga_mmap(size_t size)
 static int amiga_munmap(void *mem, size_t size)
 {
 	struct piece *p = pieces;
-	while (p && (p + 1 != mem || p->size != size + sizeof(struct piece)))
+	while (p && (p + 1 != mem || (p->size != size + sizeof(struct piece) && !p->arena)))
 		p = p->next;
-	if (!p)
-		return -1;
+	if (!p || p->arena)
+		return -1; /* arena pieces stay with dlmalloc, which reuses them */
 	mark_pages(p, 0);
 	if (p->prev)
 		p->prev->next = p->next;
@@ -259,9 +333,10 @@ static MLOCK_T malloc_global_mutex;
 #define DEFAULT_GRANULARITY (1024 * 1024)
 /* Few OS calls under the lock: an AllocMem/FreeMem can Wait() (a semaphore in the memory system),
    which breaks the Forbid() lock and lets other threads find it taken (V4 battle profiles: Delay()
-   time in amiga_lock). Blocks up to 8 MB come from dlmalloc's segments, and segments are kept
-   instead of trimmed: memory goes back to the system at exit. */
-#define DEFAULT_MMAP_THRESHOLD (8 * 1024 * 1024)
+   time in amiga_lock). Every block comes from dlmalloc's segments, which are kept instead of
+   trimmed: memory goes back to the system at exit. No direct mmap even for big blocks: a freed
+   arena piece can't be given back on its own, so dlmalloc must keep it to reuse it. */
+#define DEFAULT_MMAP_THRESHOLD MAX_SIZE_T
 #define DEFAULT_TRIM_THRESHOLD MAX_SIZE_T
 #define malloc_getpagesize 4096
 #define LACKS_SYS_MMAN_H 1
@@ -673,7 +748,11 @@ void __dlmalloc_free_all(void)
 	{
 		struct piece *p = pieces;
 		pieces = p->next;
-		FreeMem(p, p->size);
+		if (!p->arena)
+			FreeMem(p, p->size);
 	}
+	if (arena_base)
+		FreeMem(arena_base, arena_size);
+	arena_base = NULL;
 }
 ADD2EXIT(__dlmalloc_free_all, -99);

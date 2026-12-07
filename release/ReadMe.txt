@@ -13,6 +13,7 @@ What you need
 -------------
 - An Apollo Vampire V4 (Standalone, or a V4 accelerator with SAGA) with 512 MB of fast RAM.
 - AmigaOS 3.x (tested on CoffinOS r65) with Picasso96 and an 800x600 16-bit screen mode.
+  ApolloOS is not supported yet: it starts, but the screen and sound don't work properly.
 - About 1.2 GB free on a hard disk partition: about 330 MB for the program and the game data,
   and about 870 MB for the music (stored uncompressed: the V4 plays it on its Arne sound chip
   without decoding). About 500 MB more for the converted videos (see below).

@@ -3281,7 +3281,7 @@ index 506692f..8fd8979 100644
  	render/SDLRWwrapper.h
 diff --git a/clientsdl2/media/ArneVoices.cpp b/clientsdl2/media/ArneVoices.cpp
 new file mode 100644
-index 0000000..231e8af
+index 0000000..9ea84e5
 --- /dev/null
 +++ b/clientsdl2/media/ArneVoices.cpp
 @@ -0,0 +1,755 @@
@@ -3435,7 +3435,7 @@ index 0000000..231e8af
 +
 +bool arnePresent()
 +{
-+	if(std::getenv("VCMI_NOARNE"))
++	if(SDL_getenv("VCMI_NOARNE")) // SDL_getenv also reads AmigaDOS variables (SetEnv); std::getenv does not
 +		return false;
 +	if(!(SysBase->AttnFlags & (1 << 10))) // 68080: only then may the SAGA registers be read
 +		return false;
@@ -6550,7 +6550,7 @@ index daeafc9..b3013e5 100644
  	void drawLine(SDL_Surface * sur, const Point & from, const Point & dest, const SDL_Color & color1, const SDL_Color & color2, int width);
 diff --git a/clientsdl2/render/SagaDisplay.cpp b/clientsdl2/render/SagaDisplay.cpp
 new file mode 100644
-index 0000000..ef802bf
+index 0000000..5be8f93
 --- /dev/null
 +++ b/clientsdl2/render/SagaDisplay.cpp
 @@ -0,0 +1,361 @@
@@ -6693,7 +6693,7 @@ index 0000000..ef802bf
 +{
 +	scaled = false;
 +#ifdef SAGA_DISPLAY
-+	if(running || std::getenv("VCMI_NOSAGAFLIP") || !sagaPresent())
++	if(running || SDL_getenv("VCMI_NOSAGAFLIP") || !sagaPresent())
 +		return false;
 +
 +	const uint16_t mode = reg16(0xDFE1F4);
@@ -7228,7 +7228,7 @@ index 1451174..9719637 100644
  };
  
 diff --git a/clientsdl2/render/ScreenHandler.cpp b/clientsdl2/render/ScreenHandler.cpp
-index 3573e6f..b1c85d1 100644
+index 3573e6f..5dc5515 100644
 --- a/clientsdl2/render/ScreenHandler.cpp
 +++ b/clientsdl2/render/ScreenHandler.cpp
 @@ -23,10 +23,12 @@
@@ -7444,7 +7444,7 @@ index 3573e6f..b1c85d1 100644
 +#ifdef VCMI_AMIGA
 +	// RGB565 screen: half the memory traffic of 32 bits, and the game's art is 8-bit anyway.
 +	// VCMI_SCREEN_DEPTH=32 selects the 32-bit screen for comparison
-+	const char * depth = std::getenv("VCMI_SCREEN_DEPTH");
++	const char * depth = SDL_getenv("VCMI_SCREEN_DEPTH");
 +	SDL_SetHint("SDL_OS3_SCREEN_DEPTH", depth ? depth : "16");
 +#endif
 +
@@ -7679,7 +7679,7 @@ index 2fef928..1c985f7 100644
  	SDL_Window * createWindow();
 diff --git a/clientsdl2/render/Sprite565.cpp b/clientsdl2/render/Sprite565.cpp
 new file mode 100644
-index 0000000..d45b662
+index 0000000..9fa84b0
 --- /dev/null
 +++ b/clientsdl2/render/Sprite565.cpp
 @@ -0,0 +1,511 @@
@@ -7858,7 +7858,7 @@ index 0000000..d45b662
 +bool hasAmmx()
 +{
 +#ifdef SPRITE565_AMMX
-+	static const bool available = (SysBase->AttnFlags & (1 << 10)) != 0 && !std::getenv("VCMI_NOAMMX");
++	static const bool available = (SysBase->AttnFlags & (1 << 10)) != 0 && !SDL_getenv("VCMI_NOAMMX");
 +	return available;
 +#else
 +	return false;

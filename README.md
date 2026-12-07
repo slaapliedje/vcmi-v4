@@ -37,8 +37,11 @@ archive explains the rest.
 it at 1280x1024, 50 Hz. Measured on a V4: menu about 10 FPS, adventure map 3 to 10 FPS, and at the
 start of a battle it runs out of memory (512 MB) and crashes. Normal 800x600 play is not affected.
 
-ApolloOS: the hang while loading the archives is worked around, but a later start still stopped
-after the screen opened. Not confirmed working.
+## ApolloOS: not working yet
+
+CoffinOS (AmigaOS 3.x) is the supported system. On ApolloOS R9.5/R9.6 VCMI reaches the main menu
+but the screen opens in the wrong mode (right side cut off), the menu music stalls after one
+loop, and Paula audio has frozen the machine. Not being worked on for now.
 
 ## Layout
 
