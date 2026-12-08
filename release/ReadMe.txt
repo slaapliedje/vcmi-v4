@@ -78,6 +78,14 @@ V4: press F4 again to go back to the full screen.
 VCMI's console commands (typed into the Shell it was started from) are off; to use them, run
 "SetEnv VCMI_CONSOLE 1" before starting VCMI.
 
+HD mode (experimental): the VCMI-HD icon starts the game with the 2x art of the Heroes III HD
+Edition (2015, sold on Steam; your own copy) on a 1280x1024 screen. Install-VCMI copies that art
+when the HD Edition's *_x2.pak files (from its "data" folder, about 380 MB) are in the Data
+drawer of your Heroes III files; or use prepare-data.py --hd on a PC. It is much slower than the
+normal mode: about 10 frames a second in the menu and 3 to 10 on the adventure map. At the start
+of a battle it runs out of memory and crashes, so it is only for looking at the art for now. The
+normal VCMI icon is not affected.
+
 Settings and saved games are in the drawer "user". If something goes wrong, the log is
 user/cache/VCMI_Client_log.txt.
 
