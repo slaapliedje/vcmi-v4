@@ -31,21 +31,24 @@ archive explains the rest.
   `std::filebuf` became a DOS call for every field of the archive indexes. The console thread
   starts only when `VCMI_CONSOLE` is set.
 
-## HD mode (experimental)
+## HD mode (it has a need for speed)
 
 `VCMI_HD` draws VCMI with the 2x art of the 2015 HD Edition (your own copy) at 1600x1280 and shows
-it at 1280x1024, 50 Hz. Measured on a V4: menu about 10 FPS, adventure map 3 to 10 FPS, and at the
-start of a battle it runs out of memory (512 MB) and crashes. Normal 800x600 play is not affected.
-In releases from 0.3.2: the VCMI-HD icon; Install-VCMI copies the HD art when it finds it.
+it at 1280x1024, 50 Hz (the VCMI-HD icon; Install-VCMI copies the HD art when it finds it). It
+works, but slowly. Measured on ApolloOS R9.5: menu about 26 FPS, adventure map 10 FPS, battles
+about 3 FPS. It needs nearly all of the 512 MB: on CoffinOS it has run out of memory at the start
+of a battle (ApolloOS went down to 28 MB free and carried on), and in an HD battle the quit request
+was not acted on. Normal 800x600 play is not affected.
 
-## ApolloOS: experimental
+## ApolloOS
 
-CoffinOS (AmigaOS 3.x) is the supported system. On ApolloOS R9.5 (core 12846) VCMI now opens the
-right screen and stays up: two ApolloOS problems are worked around. ApolloOS's cybergraphics
-returns no mode for 800x600x16, so SDL picks the mode itself. And ApolloOS never freed a thread
-that libpthread had started (1 MB each, one every 5 s in VCMI): the port builds libpthread with
-`NP_CloseInput, FALSE` (`compat/patches/aros-stuff-pthread-closeinput.patch`). Sound and a full
-game on ApolloOS have not been tested yet.
+CoffinOS (AmigaOS 3.x) and ApolloOS R9.5 (core 12846) both work. Tested on ApolloOS: a new game,
+the adventure map, a battle, music and sound effects. Frame rates there: menu 60 FPS, map 44 FPS
+(CoffinOS 53), battle 50 FPS (CoffinOS 54); launch to menu 54 s (CoffinOS 42 s). Two ApolloOS
+problems are worked around. ApolloOS's cybergraphics returns no mode for 800x600x16, so SDL picks
+the mode itself. And ApolloOS never freed a thread that libpthread had started (1 MB each): the
+port builds libpthread with `NP_CloseInput, FALSE`
+(`compat/patches/aros-stuff-pthread-closeinput.patch`, upstream as AmigaPorts/aros-stuff#24).
 
 ## Layout
 
