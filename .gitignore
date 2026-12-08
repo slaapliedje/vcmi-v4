@@ -22,6 +22,11 @@
 !/tools/v4/*.c
 !/tools/v4/to-apolloos
 !/tools/v4/to-coffinos
+!/tools/v4/boot-apolloos
+!/tools/v4/flags-coffinos
+!/tools/v4/flags-apolloos
+!/tools/v4/APOLLOOS-TESTING.md
+!/tools/v4/apolloos.sh
 !/tools/sdltest/
 /tools/sdltest/*
 !/tools/sdltest/*.c

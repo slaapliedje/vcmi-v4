@@ -1,0 +1,9 @@
+; Set the boot flags for ApolloOS (BUTTON 1), without rebooting. Used by apolloos.sh.
+FailAt 21
+SetEnv BUTTON 1
+Execute BOOT:ab-startos-var
+
+Execute BOOT:ab-mount-tdev
+
+Execute BOOT:ab-setbootflags
+

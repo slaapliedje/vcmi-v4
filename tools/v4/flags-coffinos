@@ -1,0 +1,10 @@
+; Set the boot flags for CoffinOS (BUTTON 2), without rebooting. Used by apolloos.sh: run it right after
+; arriving in ApolloOS, so that any crash or power cycle lands in CoffinOS again.
+FailAt 21
+SetEnv BUTTON 2
+Execute BOOT:ab-startos-var
+
+Execute BOOT:ab-mount-tdev
+
+Execute BOOT:ab-setbootflags
+

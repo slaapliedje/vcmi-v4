@@ -1,0 +1,3 @@
+; Map the ApolloOS ROM and reboot into it (the flags must already say ApolloOS). Used by apolloos.sh.
+BOOT:C/ApolloMap >NIL: BOOT:Devs/Kickstarts/ApolloROM FORCE
+BOOT:C/Reboot >NIL:
