@@ -69,6 +69,48 @@ static void mmap_failed(ULONG total)
 	}
 }
 
+/* VCMI_MMAPLOG set: every new heap piece is logged to RAM:vcmi-mmap.txt with the words on the stack
+   that point near the code, so the code asking for the growth can be found offline (nm/addr2line
+   against the unstripped binary; "ref" is the run-time address of dlmalloc). No malloc, no stdio. */
+static int mmaplog_on(void)
+{
+	static int state = -1;
+	extern struct DosLibrary *DOSBase;
+	char v[8];
+	if (state < 0 && DOSBase)
+		state = GetVar((CONST_STRPTR)"VCMI_MMAPLOG", (STRPTR)v, sizeof(v), 0) >= 0;
+	return state > 0;
+}
+
+static void mmap_log(ULONG size, ULONG ref)
+{
+	char line[640], *d = line;
+	ULONG *sp = (ULONG *)__builtin_frame_address(0);
+	int found = 0;
+	d = put_str(d, "mmap "); d = put_num(d, size);
+	d = put_str(d, " free "); d = put_num(d, AvailMem(MEMF_ANY));
+	d = put_str(d, " ref "); d = put_num(d, ref);
+	d = put_str(d, " stack");
+	for (int i = 0; i < 512 && found < 40; i++)
+	{
+		ULONG w = sp[i];
+		if (w > ref - 0x2800000 && w < ref + 0x2800000 && !(w & 1))
+		{
+			*d++ = ' ';
+			d = put_num(d, w);
+			found++;
+		}
+	}
+	*d++ = '\n';
+	BPTR f = Open((CONST_STRPTR)"RAM:vcmi-mmap.txt", MODE_READWRITE);
+	if (f)
+	{
+		Seek(f, 0, OFFSET_END);
+		Write(f, line, d - line);
+		Close(f);
+	}
+}
+
 /* The arena: one large AllocMem taken at the first allocation, before the program opens screens or
  * loads anything, from which the pieces are carved. Reason: on ApolloOS R10, opening an 800x600
  * screen left fast memory in pieces (366 MB free, largest block 614 KB), so later 1 MB AllocMem
@@ -136,6 +178,8 @@ static void *amiga_mmap(size_t size)
 	struct piece *p = NULL;
 	if (!arena_tried)
 		arena_init();
+	if (mmaplog_on())
+		{ extern void *dlmalloc(size_t); mmap_log(size, (ULONG)&dlmalloc); }
 	if (arena_base && (ULONG)(arena_end - arena_next) >= total)
 	{
 		p = (struct piece *)arena_next;

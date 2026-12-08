@@ -37,11 +37,14 @@ archive explains the rest.
 it at 1280x1024, 50 Hz. Measured on a V4: menu about 10 FPS, adventure map 3 to 10 FPS, and at the
 start of a battle it runs out of memory (512 MB) and crashes. Normal 800x600 play is not affected.
 
-## ApolloOS: not working yet
+## ApolloOS: experimental
 
-CoffinOS (AmigaOS 3.x) is the supported system. On ApolloOS R9.5/R9.6 VCMI reaches the main menu
-but the screen opens in the wrong mode (right side cut off), the menu music stalls after one
-loop, and Paula audio has frozen the machine. Not being worked on for now.
+CoffinOS (AmigaOS 3.x) is the supported system. On ApolloOS R9.5 (core 12846) VCMI now opens the
+right screen and stays up: two ApolloOS problems are worked around. ApolloOS's cybergraphics
+returns no mode for 800x600x16, so SDL picks the mode itself. And ApolloOS never freed a thread
+that libpthread had started (1 MB each, one every 5 s in VCMI): the port builds libpthread with
+`NP_CloseInput, FALSE` (`compat/patches/aros-stuff-pthread-closeinput.patch`). Sound and a full
+game on ApolloOS have not been tested yet.
 
 ## Layout
 

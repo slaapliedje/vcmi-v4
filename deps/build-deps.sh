@@ -1,7 +1,7 @@
 #!/bin/bash
 # Cross-build VCMI's dependencies for AmigaOS / Vampire V4 (GCC 16.2, newlib) into port/sysroot.
 #   ./build-deps.sh            build everything not built yet
-#   ./build-deps.sh boost      (re)build one package: zlib minizip iconv boost lua tbb ffmpeg
+#   ./build-deps.sh boost      (re)build one package: pthread zlib minizip iconv boost lua tbb ffmpeg
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 PORT=$(dirname "$HERE")
@@ -30,6 +30,7 @@ ICONV_V=1.17
 BOOST_V=1.86.0
 LUA_V=5.4.7
 FFMPEG_V=7.1.1
+AROS_STUFF_COMMIT=10a3e262c49e7778034d033691a1e16a6dc7c0c6
 
 fetch() { # url sha256
 	local f=$DL/$(basename "$1")
@@ -203,6 +204,19 @@ build_ffmpeg() { # Heroes III videos: Smacker and Bink with their audio, Cinepak
 	done_ ffmpeg
 }
 
+build_pthread() { # the toolchain's libpthread (AmigaPorts/aros-stuff, same commit) plus NP_CloseInput FALSE:
+	# without it ApolloOS never frees an ended thread, 1 MB of stack each (VCMI starts one every 5 s)
+	local d=$SRC/aros-stuff
+	[ -d "$d" ] || { git clone -q https://github.com/AmigaPorts/aros-stuff "$d" && git -C "$d" checkout -q "$AROS_STUFF_COMMIT"; }
+	(cd "$d" && git apply --check "$PORT/compat/patches/aros-stuff-pthread-closeinput.patch" 2>/dev/null && git apply "$PORT/compat/patches/aros-stuff-pthread-closeinput.patch" || true)
+	grep -q "NP_CloseInput, FALSE" "$d/pthreads/pthread_thread.c"
+	# the library's own flags (-Os), as the toolchain builds it: not ours
+	(cd "$d/pthreads" && env -u CFLAGS -u CXXFLAGS -u LDFLAGS make -f Makefile.m68k-amigaos clean >/dev/null &&
+		env -u CFLAGS -u CXXFLAGS -u LDFLAGS make -f Makefile.m68k-amigaos -j"$JOBS" >/dev/null)
+	cp "$d/pthreads/lib/libpthread.a" "$SYSROOT/lib/"
+	done_ pthread
+}
+
 build_tbb() { # header-only serial stand-in, see port/tbb-shim
 	rm -rf "$SYSROOT/include/tbb"
 	cp -r "$PORT/tbb-shim/include/tbb" "$SYSROOT/include/"
@@ -212,7 +226,7 @@ build_tbb() { # header-only serial stand-in, see port/tbb-shim
 }
 
 ONLY=${1:-}
-for p in compat zlib minizip iconv boost lua tbb sdl2 sdl2_image sdl2_mixer sdl2_ttf libsquish ffmpeg; do
+for p in compat pthread zlib minizip iconv boost lua tbb sdl2 sdl2_image sdl2_mixer sdl2_ttf libsquish ffmpeg; do
 	if want $p; then ( build_$p ); fi   # plain subshell: set -e stays active inside (a "|| ..." here would disable it)
 done
 echo "sysroot: $SYSROOT"
