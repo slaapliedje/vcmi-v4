@@ -3279,6 +3279,26 @@ index 506692f..8fd8979 100644
  	render/SDLImageLoader.h
  	render/SDLImageScaler.h
  	render/SDLRWwrapper.h
+diff --git a/clientsdl2/events/InputHandler.cpp b/clientsdl2/events/InputHandler.cpp
+index 61f1372..1388bff 100644
+--- a/clientsdl2/events/InputHandler.cpp
++++ b/clientsdl2/events/InputHandler.cpp
+@@ -221,6 +221,7 @@ std::vector<SDL_Event> InputHandler::acquireEvents()
+ void InputHandler::processEvents()
+ {
+ 	
++#ifndef VCMI_AMIGA // no battery; and each check started a worker thread (1 MB stack) every 5 s
+ 	// Update power state every ~300 frames (approx 5 seconds at 60 FPS)
+ 	if (++powerStateFrameCounter >= 300)
+ 	{
+@@ -231,6 +232,7 @@ void InputHandler::processEvents()
+ 		ENGINE->async().run(updateTask);
+ 		powerStateFrameCounter = 0;
+ 	}
++#endif
+ 	
+ 	std::vector<SDL_Event> eventsToProcess = acquireEvents();
+ 
 diff --git a/clientsdl2/media/ArneVoices.cpp b/clientsdl2/media/ArneVoices.cpp
 new file mode 100644
 index 0000000..9ea84e5
