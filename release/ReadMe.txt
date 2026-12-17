@@ -42,7 +42,17 @@ Double-click "Install-VCMI". It asks where to put VCMI, then where your Heroes I
 copies what the game needs (the .lod and .snd archives, the maps) and converts the music from
 MP3 to AIFF (about 30 minutes on a V4; you can skip it and convert later).
 
-To prepare everything on a PC instead (faster for the music), run
+The quickest way is from your PC over the network: Install-VCMI offers "Sent from my PC with
+v4send". It starts v4recv (the one in this archive, or SYS:Tools/v4recv from ApolloUpdate), which
+shows a code. On the PC, run v4send (github.com/slaapliedje/v4send) in this archive's PC drawer:
+
+    v4send heroes3                   (v4send --with videos heroes3 for the converted videos)
+
+It finds Heroes III in your GOG library (Heroic, Galaxy) by itself, runs prepare-data.py there
+(needs Python 3 and ffmpeg), so the music is converted on the PC in seconds, and sends the result
+straight into the VCMI drawer: nothing is copied or converted on the Amiga afterwards.
+
+To prepare everything on a PC by hand instead (faster for the music), run
 
     python3 prepare-data.py "<Heroes III folder>" VCMI-data
 

@@ -1,0 +1,19 @@
+# Heroes of Might and Magic III for VCMI on a Vampire, sent by v4send (github.com/slaapliedje/v4send).
+# v4send runs prepare-data.py here first: the music becomes AIFF on the PC in seconds instead of half
+# an hour on the V4. Then give the drawer it went to (VCMI-data) to Install-VCMI.
+# Needs Python 3 and ffmpeg on this computer.
+title   Heroes of Might and Magic III
+gog     1207658787
+folder  HoMM 3 Complete
+folder  Heroes of Might and Magic 3 Complete
+folder  Heroes III
+need    Data/H3bitmap.lod
+need    Data/H3sprite.lod
+need    Data/Heroes3.snd
+dest    Games:VCMI-data
+prepare     python3 {here}/prepare-data.py {game} {out}
+prepare-if  videos  --videos
+copy    Data
+copy    Maps
+copy    Mp3
+option  videos  Video  the large videos as Cinepak, played at full speed (about 30 min on the PC; 500 MB)

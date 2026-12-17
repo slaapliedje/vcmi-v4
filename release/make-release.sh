@@ -14,6 +14,7 @@ STRIP=${STRIP:-$HOME/dev/toolchains/amigaos-gcc16/bin/m68k-amigaos-strip}
 CC=${CC:-$HOME/dev/toolchains/amigaos-gcc16/bin/m68k-amigaos-gcc}
 ICON=$VCMI/clientapp/icons/vcmiclient.64x64.png
 MKICON="python3 $PORT/release/mkicon.py make"
+V4SEND=${V4SEND:-$PORT/../../v4send}   # v4recv, to receive the files from v4send on a PC (github.com/slaapliedje/v4send)
 
 rm -rf "$R" "$OUT/VCMI-V4-src.tar.gz"
 mkdir -p "$R/VCMI/licenses" "$R/Defaults" "$R/PC"
@@ -42,7 +43,10 @@ s.setdefault("video", {})["showIntro"] = True
 json.dump(s, open(sys.argv[2], "w"), indent="\t")
 PY
 cp "$PORT/release/VCMI-HD" "$R/VCMI/VCMI-HD"
-cp "$PORT/release/prepare-data.py" "$PORT/release/convert-videos.py" "$PORT/release/slim-vid.py" "$R/PC/"
+cp "$PORT/release/prepare-data.py" "$PORT/release/convert-videos.py" "$PORT/release/slim-vid.py" "$PORT/release/heroes3.manifest" "$R/PC/"
+# v4recv next to the installer (it also uses SYS:Tools/v4recv from ApolloUpdate), with its icon
+make -s -C "$V4SEND" build/amiga/v4recv build/mkicon
+cp "$V4SEND/build/amiga/v4recv" "$R/v4recv" && "$V4SEND/build/mkicon" "$R/v4recv.info"
 
 # licences
 L=$R/VCMI/licenses

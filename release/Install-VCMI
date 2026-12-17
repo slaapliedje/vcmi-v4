@@ -77,11 +77,45 @@
   )
 )
 
+; ------------------------------------------------------------------ the files from a PC
+; With v4recv (from ApolloUpdate: SYS:Tools/v4recv, or the one in this archive), v4send on a PC
+; finds the GOG or Steam install, runs prepare-data.py there (the music as AIFF in seconds, not
+; half an hour here) and sends the result straight into the VCMI drawer, in VCMI's own layout
+; (Data, Maps, Mp3, Video): nothing is copied or converted here afterwards.
+(set #v4recv "")
+(if (= (exists "SYS:Tools/v4recv/v4recv" (noreq)) 1) (set #v4recv "SYS:Tools/v4recv/v4recv"))
+(if (= (exists "v4recv" (noreq)) 1) (set #v4recv (expandpath "v4recv")))
+(set #received "")
+(if (<> #v4recv "")
+  (if (= 0
+        (askchoice
+          (prompt "How should the Heroes III files get here?")
+          (help "From your PC: v4send (in this archive's PC drawer, or its own download) finds "
+                "Heroes III in your GOG or Steam library, converts the music there and sends "
+                "everything over the network. It needs Python 3 and ffmpeg on the PC.\n\n"
+                "From a drawer: you have copied the Heroes III folder (or prepare-data.py's "
+                "folder) to the Amiga already.")
+          (choices "Sent from my PC with v4send (the music converted there: fastest)"
+                   "From a drawer on this Amiga")
+          (default 0)
+        ))
+    (
+      (set #received @default-dest)
+      (message (cat "v4recv now opens a window with a code.\n\n"
+                    "On your PC, in the PC drawer of this archive, run\n\n"
+                    "    v4send heroes3\n\n"
+                    "(with --with videos for the converted videos: about half an hour more on "
+                    "the PC) and type the code when it asks. When the window says Done, close it."))
+      (run (cat "\"" #v4recv "\" DEST=\"" #received "\" WINDOW"))
+    )
+  )
+)
+
 ; ------------------------------------------------------------------ game data
-(set #src "")
+(set #src #received)
 (set #ok 0)
 (until #ok
-  (set #src
+  (if (= #src "") (set #src
     (askdir
       (prompt "Where are your Heroes III files? Pick the drawer that holds \"Data\" and \"Maps\" "
               "(and \"Mp3\" for the music).")
@@ -95,7 +129,7 @@
       (default #base)
       (disk)
     )
-  )
+  ))
   (set #data (tackon #src "Data"))
   ; AND takes two expressions: the five checks nested
   (set #ok
@@ -111,10 +145,13 @@
                   "Heroes3.snd, H3ab_bmp.lod and H3ab_spr.lod in it. VCMI needs Shadow of the Dragon "
                   "or the Complete edition."))
   )
+  (if (not #ok) (set #src ""))
 )
+; sent straight into VCMI: the files are where they belong already
+(set #inplace (= #src @default-dest))
 
 ; the HD Edition's 2x art, for the optional HD mode (VCMI-HD icon)
-(if (= (exists (tackon #data "bitmap_DXT_com_x2.pak") (noreq)) 1)
+(if (and (not #inplace) (= (exists (tackon #data "bitmap_DXT_com_x2.pak") (noreq)) 1))
   (
     (copyfiles
       (prompt "Copying the HD art (about 380 MB).")
@@ -144,16 +181,18 @@
     )
   )
 )
-(copyfiles
-  (prompt "Copying the Heroes III data and videos.")
-  (help @copyfiles-help)
-  (source #data)
-  (dest (tackon @default-dest "Data"))
-  (pattern "#?.(lod|snd|vid)")
-  (files)
-  (optional "force")
+(if (not #inplace)
+  (copyfiles
+    (prompt "Copying the Heroes III data and videos.")
+    (help @copyfiles-help)
+    (source #data)
+    (dest (tackon @default-dest "Data"))
+    (pattern "#?.(lod|snd|vid)")
+    (files)
+    (optional "force")
+  )
 )
-(if (= (exists (tackon #src "Maps") (noreq)) 2)
+(if (and (not #inplace) (= (exists (tackon #src "Maps") (noreq)) 2))
   (copyfiles
     (prompt "Copying the maps and campaigns.")
     (help @copyfiles-help)
@@ -175,7 +214,7 @@
 )
 (if (> #videos 0)
   (
-    (copyfiles
+    (if (not #inplace) (copyfiles
       (prompt (cat "Copying " #videos " converted videos."))
       (help @copyfiles-help)
       (source #viddir)
@@ -183,7 +222,7 @@
       (pattern "#?.(avi|wav)")
       (files)
       (optional "force")
-    )
+    ))
     ; the intro plays at full speed now: turn it on in fresh settings
     (if #newsettings
       (copyfiles
@@ -208,7 +247,7 @@
   )
 )
 (if (> #aiffs 0)
-  (copyfiles
+  (if (not #inplace) (copyfiles
     (prompt "Copying the music (already converted).")
     (help @copyfiles-help)
     (source #mp3dir)
@@ -216,7 +255,7 @@
     (pattern "#?.aiff")
     (files)
     (optional "force")
-  )
+  ))
   (if (> #mp3s 0)
     (if (= 0
           (askchoice

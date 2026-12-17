@@ -47,6 +47,7 @@
 !/release/*.sh
 !/release/Install-VCMI
 !/release/VCMI-HD
+!/release/*.manifest
 !/release/defaults/
 !/README.md
 !/LICENSE
