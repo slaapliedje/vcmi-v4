@@ -8,6 +8,14 @@ The releases contain no Heroes III data. Download `VCMI-V4.lha` from the
 [releases](../../releases), unpack it on the Amiga and run `Install-VCMI`; `ReadMe.txt` in the
 archive explains the rest.
 
+## Screenshots
+
+Taken on a V4 Standalone under CoffinOS, 800x600 in 16 bits (the counter in the bottom left
+corner is VCMI's frame rate).
+
+<img src="docs/screenshots/menu.png" width="49%" alt="Main menu"> <img src="docs/screenshots/scenarios.png" width="49%" alt="Choosing a scenario">
+<img src="docs/screenshots/map.png" width="49%" alt="Adventure map"> <img src="docs/screenshots/battle.png" width="49%" alt="Battle">
+
 ## What is different from upstream VCMI
 
 - **Display:** frames are drawn as RGB565 into three buffers in fast RAM and shown through SAGA's

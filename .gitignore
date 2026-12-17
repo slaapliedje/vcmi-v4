@@ -9,6 +9,7 @@
 !/deps/
 /deps/*
 !/deps/build-deps.sh
+!/docs/
 !/smoke/
 /smoke/*
 !/smoke/*.c
