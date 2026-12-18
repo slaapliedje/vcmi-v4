@@ -95,7 +95,8 @@
                 "everything over the network. It needs Python 3 and ffmpeg on the PC.\n\n"
                 "From a drawer: you have copied the Heroes III folder (or prepare-data.py's "
                 "folder) to the Amiga already.")
-          (choices "Sent from my PC with v4send (the music converted there: fastest)"
+          ; each choice on one line: Installer drops the next choice after one that wraps
+          (choices "Sent from my PC with v4send (fastest)"
                    "From a drawer on this Amiga")
           (default 0)
         ))
