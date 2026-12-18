@@ -101,13 +101,21 @@
           (default 0)
         ))
     (
-      (set #received @default-dest)
       (message (cat "v4recv now opens a window with a code.\n\n"
                     "On your PC, in the PC drawer of this archive, run\n\n"
                     "    v4send heroes3\n\n"
                     "(with --with videos for the converted videos: about half an hour more on "
-                    "the PC) and type the code when it asks. When the window says Done, close it."))
-      (run (cat "\"" #v4recv "\" DEST=\"" #received "\" WINDOW"))
+                    "the PC) and type the code when it asks. The window closes by itself when "
+                    "everything has arrived."))
+      ; v4recv returns 0 when all arrived, 5 when stopped or cancelled, 20 when it could not
+      ; receive (not enough room, for example); Installer 44 carries on and returns the code
+      (set #got (run (cat "\"" #v4recv "\" DEST=\"" @default-dest "\" WINDOW AUTOCLOSE")))
+      (if (= #got 0)
+        (set #received @default-dest)
+        (message (cat (if (= #got 5) "The transfer was stopped."
+                        "v4recv could not receive the files (its window said why).")
+                      "\n\nPick the drawer with your Heroes III files instead."))
+      )
     )
   )
 )
